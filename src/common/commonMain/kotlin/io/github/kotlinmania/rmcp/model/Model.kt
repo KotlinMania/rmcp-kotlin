@@ -1,105 +1,170 @@
 // port-lint: source model.rs
-@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
-
 package io.github.kotlinmania.rmcp.model
 
-import io.github.kotlinmania.http.Extensions
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.Transient
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.descriptors.buildClassSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonEncoder
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.JsonObject as KotlinxJsonObject
+import io.github.kotlinmania.rmcp.model.capabilities.ClientCapabilities
+import io.github.kotlinmania.rmcp.model.capabilities.ServerCapabilities
+import io.github.kotlinmania.rmcp.model.content.Content
+import io.github.kotlinmania.rmcp.model.content.RawAudioContent
+import io.github.kotlinmania.rmcp.model.content.RawImageContent
+import io.github.kotlinmania.rmcp.model.content.RawTextContent
+import io.github.kotlinmania.rmcp.model.content.ToolResultContent
+import io.github.kotlinmania.rmcp.model.content.ToolUseContent
+import io.github.kotlinmania.rmcp.model.elicitationschema.ElicitationSchema
+import io.github.kotlinmania.rmcp.model.extension.Extensions
+import io.github.kotlinmania.rmcp.model.meta.GetExtensions
+import io.github.kotlinmania.rmcp.model.meta.Meta
+import io.github.kotlinmania.rmcp.model.meta.RequestParamsMeta
+import io.github.kotlinmania.rmcp.model.meta.TaskAugmentedRequestParamsMeta
+import io.github.kotlinmania.rmcp.model.prompt.PromptMessage
+import io.github.kotlinmania.rmcp.model.resource.ResourceContents
+import io.github.kotlinmania.rmcp.model.resource.ResourceTemplate
+import io.github.kotlinmania.rmcp.model.task.Task
+import io.github.kotlinmania.rmcp.model.tool.Tool
+import io.github.kotlinmania.rustlang.core.clone.clone
+import io.github.kotlinmania.rustlang.core.ops.bit.Not
+import io.github.kotlinmania.rustlang.core.result.Result
 
 /**
- * Unwrap the JSON object under [JsonElement].
+ * A JSON object type alias for convenient handling of JSON data.
  *
- * This returns an empty object when the value is not an object.
+ * You can use [obj] or [model.obj] to create a json object quickly.
+ * This is commonly used for storing arbitrary JSON data in MCP messages.
  */
-fun `object`(value: JsonElement): JsonObject =
-    value as? KotlinxJsonObject ?: buildJsonObject {}
+public typealias JsonObject<F> = Map<String, F>
+
+/**
+ * unwrap the JsonObject under [serdeJson.Value]
+ *
+ * # Panic
+ * This will panic when the value is not a object in debug mode.
+ */
+public fun obj(value: Value): JsonObject {
+    check(value.isObject())
+    return when (value) {
+        is Value.Object -> {
+            val (map) = value
+            map
+        }
+        else -> JsonObject.default()
+    }
+}
 
 /**
  * This is commonly used for representing empty objects in MCP messages.
  *
- * Without returning any specific data.
+ * without returning any specific data.
  */
-@Serializable
-class EmptyObject {
-    override fun equals(other: Any?): Boolean =
-        other is EmptyObject
+public open class EmptyObject {
+    public open fun clone(): EmptyObject = EmptyObject()
 
-    override fun hashCode(): Int =
-        0
-
-    override fun toString(): String =
-        "EmptyObject"
+    public companion object
 }
 
-interface ConstString {
-    val value: String
+public interface ConstString {
+    public val VALUE: String
 
-    fun asStr(): String = value
+    public fun asStr(): String = ConstString.VALUE
 }
 
-data object JsonRpcVersion2Point0 : ConstString {
-    override val value: String = "2.0"
+// =============================================================================
+// PROGRESS AND PAGINATION
+// =============================================================================
+// =============================================================================
+// RESOURCE MANAGEMENT
+// =============================================================================
+// =============================================================================
+// PROMPT MANAGEMENT
+// =============================================================================
+// =============================================================================
+// SAMPLING (LLM INTERACTION)
+// =============================================================================
+// =============================================================================
+// ELICITATION (INTERACTIVE USER INPUT)
+// =============================================================================
+// Method constants for elicitation operations.
+// Elicitation allows servers to request interactive input from users during tool execution.
+// =============================================================================
+// TASK MANAGEMENT
+// =============================================================================
+public open class JsonRpcVersion20 : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): JsonRpcVersion20 = JsonRpcVersion20()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "2.0".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "2.0"
+
+        public fun <D> deserialize(deserializer: D): Result<JsonRpcVersion20, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<JsonRpcVersion20, Error>(tryResult.errValue()) }
+            return if (s == "2.0") {
+                Result.Ok<JsonRpcVersion20, Error>(JsonRpcVersion20())
+            } else {
+                Result.Err<JsonRpcVersion20, Error>(Error.custom("expect const string value \"2.0\""))
+            }
+        }
+
+        public fun schemaName(): String = "JsonRpcVersion2_0"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("2.0"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
+
+// =============================================================================
+// CORE PROTOCOL TYPES
+// =============================================================================
 
 /**
  * Represents the MCP protocol version used for communication.
  *
- * This ensures compatibility between clients and servers by specifying which
- * version of the Model Context Protocol is being used.
+ * This ensures compatibility between clients and servers by specifying
+ * which version of the Model Context Protocol is being used.
  */
-@Serializable(with = ProtocolVersionSerializer::class)
-data class ProtocolVersion(
-    val version: String = LATEST.version,
-) : Comparable<ProtocolVersion> {
-    override fun toString(): String = version
+public open class ProtocolVersion(
+    public var value: String,
+) : Serialize, Deserialize {
+    public var field0: String
+        get() = value
+        set(v) {
+            value = v
+        }
 
-    override fun compareTo(other: ProtocolVersion): Int =
-        version.compareTo(other.version)
+    public open fun clone(): ProtocolVersion = ProtocolVersion(value)
 
-    companion object {
-        val V_2025_06_18: ProtocolVersion = ProtocolVersion("2025-06-18")
-        val V_2025_03_26: ProtocolVersion = ProtocolVersion("2025-03-26")
-        val V_2024_11_05: ProtocolVersion = ProtocolVersion("2024-11-05")
+    public open fun fmt(f: StringBuilder) {
+        f.append(this.value)
+    }
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = this.value.serialize(serializer)
+
+    public companion object {
+        public fun default(): ProtocolVersion = ProtocolVersion.LATEST
+
+        public val V_2025_06_18: ProtocolVersion = ProtocolVersion("2025-06-18")
+
+        public val V_2025_03_26: ProtocolVersion = ProtocolVersion("2025-03-26")
+
+        public val V_2024_11_05: ProtocolVersion = ProtocolVersion("2024-11-05")
 
         // Keep LATEST at 2025-03-26 until full 2025-06-18 compliance and automated testing are in place.
-        val LATEST: ProtocolVersion = V_2025_03_26
+        public val LATEST: ProtocolVersion = ProtocolVersion.V_2025_03_26
+
+        public fun <D> deserialize(deserializer: D): Result<ProtocolVersion, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ProtocolVersion, Error>(tryResult.errValue()) }
+            when (s) {
+                "2024-11-05" -> { return Result.Ok<ProtocolVersion, Error>(ProtocolVersion.V_2024_11_05) }
+                "2025-03-26" -> { return Result.Ok<ProtocolVersion, Error>(ProtocolVersion.V_2025_03_26) }
+                "2025-06-18" -> { return Result.Ok<ProtocolVersion, Error>(ProtocolVersion.V_2025_06_18) }
+                else -> {}
+            }
+            return Result.Ok<ProtocolVersion, Error>(ProtocolVersion(s))
+        }
     }
-}
-
-object ProtocolVersionSerializer : KSerializer<ProtocolVersion> {
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("ProtocolVersion", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: ProtocolVersion) {
-        encoder.encodeString(value.version)
-    }
-
-    override fun deserialize(decoder: Decoder): ProtocolVersion =
-        ProtocolVersion(decoder.decodeString())
 }
 
 /**
@@ -108,68 +173,110 @@ object ProtocolVersionSerializer : KSerializer<ProtocolVersion> {
  * This is commonly used for request IDs and other identifiers in JSON-RPC
  * where the specification allows both numeric and string values.
  */
-@Serializable(with = NumberOrStringSerializer::class)
-sealed class NumberOrString {
+public sealed class NumberOrString : Serialize, Deserialize, JsonSchema {
     /**
-     * A numeric identifier.
+     * A numeric identifier
      */
-    data class Number(
-        val value: Long,
-    ) : NumberOrString()
-
+    public data class Number(public var value: Long) : NumberOrString()
     /**
-     * A string identifier.
+     * A string identifier
      */
-    data class StringValue(
-        val value: String,
-    ) : NumberOrString()
+    public data class String(public var value: kotlin.String) : NumberOrString()
 
-    fun intoJsonValue(): JsonElement =
+    public fun rustEquals(other: NumberOrString): Boolean = this == other
+
+    public open fun intoJsonValue(): Value =
         when (this) {
-            is Number -> JsonPrimitive(value)
-            is StringValue -> JsonPrimitive(value)
+            is NumberOrString.Number -> {
+                val (n) = this as NumberOrString.Number
+                Value.Number(Number.from(n))
+            }
+            is NumberOrString.String -> {
+                val (s) = this as NumberOrString.String
+                Value.String(s.toString())
+            }
         }
 
-    override fun toString(): String =
+    public open fun fmt(f: StringBuilder) {
         when (this) {
-            is Number -> value.toString()
-            is StringValue -> value
-        }
-}
-
-object NumberOrStringSerializer : KSerializer<NumberOrString> {
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("NumberOrString", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: NumberOrString) {
-        when (value) {
-            is NumberOrString.Number -> encoder.encodeLong(value.value)
-            is NumberOrString.StringValue -> encoder.encodeString(value.value)
+            is NumberOrString.Number -> {
+                val (n) = this as NumberOrString.Number
+                n.fmt(f)
+            }
+            is NumberOrString.String -> {
+                val (s) = this as NumberOrString.String
+                s.fmt(f)
+            }
         }
     }
 
-    override fun deserialize(decoder: Decoder): NumberOrString {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("NumberOrString can only be decoded as JSON")
-        val value = jsonDecoder.decodeJsonElement()
-        val primitive =
-            value as? JsonPrimitive
-                ?: throw SerializationException("Expect number or string")
-        if (primitive.isString) {
-            return NumberOrString.StringValue(primitive.content)
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer =
+        when (this) {
+            is NumberOrString.Number -> {
+                val (n) = this as NumberOrString.Number
+                n.serialize(serializer)
+            }
+            is NumberOrString.String -> {
+                val (s) = this as NumberOrString.String
+                s.serialize(serializer)
+            }
         }
-        val long =
-            primitive.longOrNull
-                ?: throw SerializationException("Expected an integer")
-        return NumberOrString.Number(long)
+
+    public companion object {
+        public fun <D> deserialize(deserializer: D): Result<NumberOrString, Error> where D : Deserializer {
+            val value: Value = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<NumberOrString, Error>(tryResult.errValue()) }
+            return when (value) {
+                is Value.Number -> {
+                    val (n) = value
+                    when (val matchVal1 = n.asI64()) {
+                        null -> {
+                            when (val matchVal = n.asU64()) {
+                                null -> {
+                                    Result.Err<NumberOrString, Error>(Error.custom("Expected an integer"))
+                                }
+                                else -> {
+                                    val u = matchVal
+                                    // Handle large unsigned numbers that fit in i64
+                                    if (u <= Long.MAX_VALUE.toULong()) {
+                                        Result.Ok<NumberOrString, Error>(NumberOrString.Number(u.toLong()))
+                                    } else {
+                                        Result.Err<NumberOrString, Error>(Error.custom("Number too large for i64"))
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val i = matchVal1
+                            Result.Ok<NumberOrString, Error>(NumberOrString.Number(i))
+                        }
+                    }
+                }
+                is Value.String -> {
+                    val (s) = value
+                    Result.Ok<NumberOrString, Error>(NumberOrString.String(s.into()))
+                }
+                else -> Result.Err<NumberOrString, Error>(Error.custom("Expect number or string"))
+            }
+        }
+
+        public fun schemaName(): kotlin.String = "NumberOrString"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val numberSchema = Map.new()
+            numberSchema.insert("type".toString(), json("number"))
+            val stringSchema = Map.new()
+            stringSchema.insert("type".toString(), json("string"))
+            val schemaMap = Map.new()
+            schemaMap.insert("oneOf".toString(), json(listOf(numberSchema, stringSchema)))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
 /**
  * Type alias for request identifiers used in JSON-RPC communication.
  */
-typealias RequestId = NumberOrString
+public typealias RequestId = NumberOrString
 
 /**
  * A token used to track the progress of long-running operations.
@@ -177,204 +284,193 @@ typealias RequestId = NumberOrString
  * Progress tokens allow clients and servers to associate progress notifications
  * with specific requests, enabling real-time updates on operation status.
  */
-@Serializable
-data class ProgressToken(
-    val value: NumberOrString,
-)
+public open class ProgressToken(
+    public var value: NumberOrString,
+) {
+    public var field0: NumberOrString
+        get() = value
+        set(v) {
+            value = v
+        }
+
+    public open fun clone(): ProgressToken = ProgressToken(value)
+
+    public companion object
+}
+
+// =============================================================================
+// JSON-RPC MESSAGE STRUCTURES
+// =============================================================================
 
 /**
  * Represents a JSON-RPC request with method, parameters, and extensions.
  *
- * This is the core structure for all MCP requests, containing the method being
- * called, the parameters for the method, and additional context data similar to
- * HTTP extensions.
+ * This is the core structure for all MCP requests, containing:
+ * - `method`: The name of the method being called
+ * - `params`: The parameters for the method
+ * - `extensions`: Additional context data (similar to HTTP headers)
  */
-@Serializable
-internal data class Request<P>(
-    val method: String,
-    val params: P,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
+public open class Request<M, P>(
+    public var method: M,
+    public var params: P,
+    /**
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
+     */
+    public var extensions: Extensions,
 ) : GetExtensions {
-    override fun extensionsMut(): Extensions =
-        extensions
+    public open fun clone(): Request<M, P> = Request(method, params, extensions)
 
-    companion object {
-        fun <P> new(method: ConstString, params: P): Request<P> =
-            Request(method = method.value, params = params)
+    public override fun extensions(): Extensions = this.extensions
+
+    public override fun extensionsMut(): Extensions = this.extensions
+
+    public companion object {
+        public fun <M, P> new(params: P, defaultMFn: () -> M): Request<M, P> = Request(method = defaultMFn(), params = params, extensions = Extensions.default())
     }
 }
 
-@Serializable
-internal data class RequestOptionalParam<P>(
-    val method: String,
-    val params: P? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+public open class RequestOptionalParam<M, P>(
+    public var method: M,
+    // @serde(skipSerializingIf = "Option.isNone")
+    public var params: P?,
+    /**
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
+     */
+    public var extensions: Extensions,
 ) {
-    companion object {
-        fun <P> withParam(method: ConstString, params: P): RequestOptionalParam<P> =
-            RequestOptionalParam(method = method.value, params = params)
+    public open fun clone(): RequestOptionalParam<M, P> = RequestOptionalParam(method, params, extensions)
+
+    public companion object {
+        public fun <M, P> withParam(params: P, defaultMFn: () -> M): RequestOptionalParam<M, P> = RequestOptionalParam(method = defaultMFn(), params = params, extensions = Extensions.default())
     }
 }
 
-@Serializable
-data class RequestNoParam(
-    val method: String,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
+public open class RequestNoParam<M>(
+    public var method: M,
+    /**
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
+     */
+    public var extensions: Extensions,
 ) : GetExtensions {
-    override fun extensionsMut(): Extensions =
-        extensions
+    public open fun clone(): RequestNoParam<M> = RequestNoParam(method, extensions)
+
+    public override fun extensions(): Extensions = this.extensions
+
+    public override fun extensionsMut(): Extensions = this.extensions
+
+    public companion object
 }
 
-@Serializable
-internal data class Notification<P>(
-    val method: String,
-    val params: P,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+public open class Notification<M, P>(
+    public var method: M,
+    public var params: P,
+    /**
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
+     */
+    public var extensions: Extensions,
 ) {
-    companion object {
-        fun <P> new(method: ConstString, params: P): Notification<P> =
-            Notification(method = method.value, params = params)
+    public open fun clone(): Notification<M, P> = Notification(method, params, extensions)
+
+    public companion object {
+        public fun <M, P> new(params: P, defaultMFn: () -> M): Notification<M, P> = Notification(method = defaultMFn(), params = params, extensions = Extensions.default())
     }
 }
 
-@Serializable
-data class NotificationNoParam(
-    val method: String,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-)
+public open class NotificationNoParam<M>(
+    public var method: M,
+    /**
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
+     */
+    public var extensions: Extensions,
+) {
+    public open fun clone(): NotificationNoParam<M> = NotificationNoParam(method, extensions)
 
-@Serializable(with = JsonRpcRequestSerializer::class)
-data class JsonRpcRequest<R>(
-    val jsonrpc: String = JsonRpcVersion2Point0.value,
-    val id: RequestId,
-    val request: R,
-)
-
-class JsonRpcRequestSerializer<R>(
-    private val requestSerializer: KSerializer<R>,
-) : KSerializer<JsonRpcRequest<R>> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("JsonRpcRequest")
-
-    override fun serialize(encoder: Encoder, value: JsonRpcRequest<R>) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("JsonRpcRequest can only be serialized as JSON")
-        val reqElement = jsonEncoder.json.encodeToJsonElement(requestSerializer, value.request)
-        val reqObj = reqElement.jsonObject
-        val idElement = jsonEncoder.json.encodeToJsonElement(NumberOrStringSerializer, value.id)
-        val map =
-            buildMap {
-                put("jsonrpc", JsonPrimitive(value.jsonrpc))
-                put("id", idElement)
-                putAll(reqObj)
-            }
-        jsonEncoder.encodeJsonElement(JsonObject(map))
-    }
-
-    override fun deserialize(decoder: Decoder): JsonRpcRequest<R> {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("JsonRpcRequest can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val jsonrpc = obj["jsonrpc"]?.jsonPrimitive?.content ?: JsonRpcVersion2Point0.value
-        val id =
-            obj["id"]?.let { jsonDecoder.json.decodeFromJsonElement(NumberOrStringSerializer, it) }
-                ?: throw SerializationException("Missing 'id' in JsonRpcRequest")
-        val request = jsonDecoder.json.decodeFromJsonElement(requestSerializer, element)
-        return JsonRpcRequest(jsonrpc = jsonrpc, id = id, request = request)
-    }
+    public companion object
 }
 
-typealias DefaultResponse = JsonObject
+public open class JsonRpcRequest<R>(
+    public var jsonrpc: JsonRpcVersion20,
+    public var id: RequestId,
+    public var request: R,
+) {
+    public open fun clone(): JsonRpcRequest<R> = JsonRpcRequest(jsonrpc, id, request)
 
-@Serializable
-data class JsonRpcResponse<R>(
-    val jsonrpc: String = JsonRpcVersion2Point0.value,
-    val id: RequestId,
-    val result: R,
-)
+    public companion object
+}
 
-@Serializable
-data class JsonRpcError(
-    val jsonrpc: String = JsonRpcVersion2Point0.value,
-    val id: RequestId,
-    val error: ErrorData,
-)
+public typealias DefaultResponse = JsonObject
 
-@Serializable(with = JsonRpcNotificationSerializer::class)
-data class JsonRpcNotification<N>(
-    val jsonrpc: String = JsonRpcVersion2Point0.value,
-    val notification: N,
-)
+public open class JsonRpcResponse<R>(
+    public var jsonrpc: JsonRpcVersion20,
+    public var id: RequestId,
+    public var result: R,
+) {
+    public open fun clone(): JsonRpcResponse<R> = JsonRpcResponse(jsonrpc, id, result)
 
-class JsonRpcNotificationSerializer<N>(
-    private val notificationSerializer: KSerializer<N>,
-) : KSerializer<JsonRpcNotification<N>> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("JsonRpcNotification")
+    public companion object
+}
 
-    override fun serialize(encoder: Encoder, value: JsonRpcNotification<N>) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("JsonRpcNotification can only be serialized as JSON")
-        val notiElement = jsonEncoder.json.encodeToJsonElement(notificationSerializer, value.notification)
-        val notiObj = notiElement.jsonObject
-        val map =
-            buildMap {
-                put("jsonrpc", JsonPrimitive(value.jsonrpc))
-                putAll(notiObj)
-            }
-        jsonEncoder.encodeJsonElement(JsonObject(map))
-    }
+public open class JsonRpcError(
+    public var jsonrpc: JsonRpcVersion20,
+    public var id: RequestId,
+    public var error: ErrorData,
+) {
+    public open fun clone(): JsonRpcError = JsonRpcError(jsonrpc, id, error)
 
-    override fun deserialize(decoder: Decoder): JsonRpcNotification<N> {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("JsonRpcNotification can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val jsonrpc = obj["jsonrpc"]?.jsonPrimitive?.content ?: JsonRpcVersion2Point0.value
-        val notification = jsonDecoder.json.decodeFromJsonElement(notificationSerializer, element)
-        return JsonRpcNotification(jsonrpc = jsonrpc, notification = notification)
-    }
+    public companion object
+}
+
+public open class JsonRpcNotification<N>(
+    public var jsonrpc: JsonRpcVersion20,
+    public var notification: N,
+) {
+    public open fun clone(): JsonRpcNotification<N> = JsonRpcNotification(jsonrpc, notification)
+
+    public companion object
 }
 
 /**
  * Standard JSON-RPC error codes used throughout the MCP protocol.
  *
- * These codes follow the JSON-RPC 2.0 specification and provide standardized
- * error reporting across all MCP implementations.
+ * These codes follow the JSON-RPC 2.0 specification and provide
+ * standardized error reporting across all MCP implementations.
  */
-@Serializable(with = ErrorCodeSerializer::class)
-data class ErrorCode(
-    val value: Int = 0,
+public open class ErrorCode(
+    public var value: Int,
 ) {
-    companion object {
-        val RESOURCE_NOT_FOUND: ErrorCode = ErrorCode(-32002)
-        val INVALID_REQUEST: ErrorCode = ErrorCode(-32600)
-        val METHOD_NOT_FOUND: ErrorCode = ErrorCode(-32601)
-        val INVALID_PARAMS: ErrorCode = ErrorCode(-32602)
-        val INTERNAL_ERROR: ErrorCode = ErrorCode(-32603)
-        val PARSE_ERROR: ErrorCode = ErrorCode(-32700)
-        val URL_ELICITATION_REQUIRED: ErrorCode = ErrorCode(-32042)
+    public var field0: Int
+        get() = value
+        set(v) {
+            value = v
+        }
+
+    public open fun clone(): ErrorCode = ErrorCode(value)
+
+    public companion object {
+        public val RESOURCE_NOT_FOUND: ErrorCode = ErrorCode(-32002)
+
+        public val INVALID_REQUEST: ErrorCode = ErrorCode(-32600)
+
+        public val METHOD_NOT_FOUND: ErrorCode = ErrorCode(-32601)
+
+        public val INVALID_PARAMS: ErrorCode = ErrorCode(-32602)
+
+        public val INTERNAL_ERROR: ErrorCode = ErrorCode(-32603)
+
+        public val PARSE_ERROR: ErrorCode = ErrorCode(-32700)
+
+        public val URL_ELICITATION_REQUIRED: ErrorCode = ErrorCode(-32042)
     }
-}
-
-object ErrorCodeSerializer : KSerializer<ErrorCode> {
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("ErrorCode", PrimitiveKind.INT)
-
-    override fun serialize(encoder: Encoder, value: ErrorCode) {
-        encoder.encodeInt(value.value)
-    }
-
-    override fun deserialize(decoder: Decoder): ErrorCode =
-        ErrorCode(decoder.decodeInt())
 }
 
 /**
@@ -383,2910 +479,3356 @@ object ErrorCodeSerializer : KSerializer<ErrorCode> {
  * This structure follows the JSON-RPC 2.0 specification for error reporting,
  * providing a standardized way to communicate errors between clients and servers.
  */
-@Serializable
-data class ErrorData(
+public open class ErrorData(
     /**
-     * The error type that occurred, using standard JSON-RPC error codes.
+     * The error type that occurred (using standard JSON-RPC error codes)
      */
-    val code: ErrorCode,
+    public var code: ErrorCode,
     /**
-     * A short description of the error. The message should be limited to a concise single sentence.
+     * A short description of the error. The message SHOULD be limited to a concise single sentence.
      */
-    val message: String,
+    public var message: String,
     /**
-     * Additional information about the error. The value of this member is defined by the sender.
+     * Additional information about the error. The value of this member is defined by the
+     * sender (e.g. detailed error information, nested errors etc.).
      */
-    val data: JsonElement? = null,
+    public var data: Value?,
 ) {
-    companion object {
-        fun new(code: ErrorCode, message: String, data: JsonElement?): ErrorData =
-            ErrorData(code, message, data)
+    public open fun clone(): ErrorData = ErrorData(code, message, data)
 
-        fun resourceNotFound(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.RESOURCE_NOT_FOUND, message, data)
+    public companion object {
+        public fun new(code: ErrorCode, message: Any, data: Value?): ErrorData = ErrorData(code = code, message = message.into(), data = data)
 
-        fun parseError(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.PARSE_ERROR, message, data)
+        public fun resourceNotFound(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.RESOURCE_NOT_FOUND, message, data)
 
-        fun invalidRequest(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.INVALID_REQUEST, message, data)
+        public fun parseError(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.PARSE_ERROR, message, data)
 
-        fun methodNotFound(method: ConstString): ErrorData =
-            new(ErrorCode.METHOD_NOT_FOUND, method.value, null)
+        public fun invalidRequest(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.INVALID_REQUEST, message, data)
 
-        fun invalidParams(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.INVALID_PARAMS, message, data)
+        public fun <M : ConstString> methodNotFound(): ErrorData = ErrorData.new(ErrorCode.METHOD_NOT_FOUND, M.VALUE, null)
 
-        fun internalError(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.INTERNAL_ERROR, message, data)
+        public fun invalidParams(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.INVALID_PARAMS, message, data)
 
-        fun urlElicitationRequired(message: String, data: JsonElement?): ErrorData =
-            new(ErrorCode.URL_ELICITATION_REQUIRED, message, data)
+        public fun internalError(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.INTERNAL_ERROR, message, data)
+
+        public fun urlElicitationRequired(message: Any, data: Value?): ErrorData = ErrorData.new(ErrorCode.URL_ELICITATION_REQUIRED, message, data)
     }
 }
 
 /**
  * Represents any JSON-RPC message that can be sent or received.
  *
- * This covers all possible message types in the JSON-RPC protocol: individual
- * requests, responses, notifications, and errors.
+ * This enum covers all possible message types in the JSON-RPC protocol:
+ * individual requests/responses, notifications, and errors.
+ * It serves as the top-level message container for MCP communication.
  */
-@Serializable(with = JsonRpcMessageSerializer::class)
-sealed class JsonRpcMessage<Req, Resp, Noti> {
+public sealed class JsonRpcMessage<Req, Resp, Noti> {
     /**
-     * A single request expecting a response.
+     * A single request expecting a response
      */
-    @Serializable
-    data class RequestMessage<Req, Resp, Noti>(
-        val value: JsonRpcRequest<Req>,
-    ) : JsonRpcMessage<Req, Resp, Noti>()
-
+    public data class Request<Req, Resp, Noti>(public var value: JsonRpcRequest<Req>) : JsonRpcMessage<Req, Resp, Noti>()
     /**
-     * A response to a previous request.
+     * A response to a previous request
      */
-    @Serializable
-    data class ResponseMessage<Req, Resp, Noti>(
-        val value: JsonRpcResponse<Resp>,
-    ) : JsonRpcMessage<Req, Resp, Noti>()
-
+    public data class Response<Req, Resp, Noti>(public var value: JsonRpcResponse<Resp>) : JsonRpcMessage<Req, Resp, Noti>()
     /**
-     * A one-way notification with no response expected.
+     * A one-way notification (no response expected)
      */
-    @Serializable
-    data class NotificationMessage<Req, Resp, Noti>(
-        val value: JsonRpcNotification<Noti>,
-    ) : JsonRpcMessage<Req, Resp, Noti>()
-
+    public data class Notification<Req, Resp, Noti>(public var value: JsonRpcNotification<Noti>) : JsonRpcMessage<Req, Resp, Noti>()
     /**
-     * An error response.
+     * An error response
      */
-    @Serializable
-    data class ErrorMessage<Req, Resp, Noti>(
-        val value: JsonRpcError,
-    ) : JsonRpcMessage<Req, Resp, Noti>()
+    public data class Error<Req, Resp, Noti>(public var value: JsonRpcError) : JsonRpcMessage<Req, Resp, Noti>()
 
-    fun intoRequest(): Pair<Req, RequestId>? =
-        when (this) {
-            is RequestMessage -> value.request to value.id
-            else -> null
-        }
+    public fun rustEquals(other: JsonRpcMessage<Req, Resp, Noti>): Boolean = this == other
 
-    fun intoResponse(): Pair<Resp, RequestId>? =
-        when (this) {
-            is ResponseMessage -> value.result to value.id
-            else -> null
-        }
-
-    fun intoNotification(): Noti? =
-        when (this) {
-            is NotificationMessage -> value.notification
-            else -> null
-        }
-
-    fun intoError(): Pair<ErrorData, RequestId>? =
-        when (this) {
-            is ErrorMessage -> value.error to value.id
-            else -> null
-        }
-
-    fun intoResult(): Pair<Result<Resp>, RequestId>? =
-        when (this) {
-            is ResponseMessage -> Result.success(value.result) to value.id
-            is ErrorMessage -> Result.failure<Resp>(JsonRpcErrorException(value.error)) to value.id
-            else -> null
-        }
-
-    companion object {
-        fun <Req, Resp, Noti> request(request: Req, id: RequestId): JsonRpcMessage<Req, Resp, Noti> =
-            RequestMessage(JsonRpcRequest(id = id, request = request))
-
-        fun <Req, Resp, Noti> response(response: Resp, id: RequestId): JsonRpcMessage<Req, Resp, Noti> =
-            ResponseMessage(JsonRpcResponse(id = id, result = response))
-
-        fun <Req, Resp, Noti> error(error: ErrorData, id: RequestId): JsonRpcMessage<Req, Resp, Noti> =
-            ErrorMessage(JsonRpcError(id = id, error = error))
-
-        fun <Req, Resp, Noti> notification(notification: Noti): JsonRpcMessage<Req, Resp, Noti> =
-            NotificationMessage(JsonRpcNotification(notification = notification))
-    }
+    public companion object
 }
 
-class JsonRpcMessageSerializer<Req, Resp, Noti>(
-    private val reqSerializer: KSerializer<Req>,
-    private val respSerializer: KSerializer<Resp>,
-    private val notiSerializer: KSerializer<Noti>,
-) : KSerializer<JsonRpcMessage<Req, Resp, Noti>> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("JsonRpcMessage")
+public fun <Req, Resp, Not> JsonRpcMessage.Companion.request(request: Req, id: RequestId): JsonRpcMessage<Req, Resp, Not<Any?>> = JsonRpcMessage.Request(JsonRpcRequest(jsonrpc = JsonRpcVersion20(), id = id, request = request))
 
-    override fun serialize(encoder: Encoder, value: JsonRpcMessage<Req, Resp, Noti>) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("JsonRpcMessage can only be serialized as JSON")
-        when (value) {
-            is JsonRpcMessage.RequestMessage -> {
-                val element = jsonEncoder.json.encodeToJsonElement(JsonRpcRequestSerializer(reqSerializer), value.value)
-                jsonEncoder.encodeJsonElement(element)
-            }
-            is JsonRpcMessage.ResponseMessage -> {
-                val element = jsonEncoder.json.encodeToJsonElement(JsonRpcResponse.serializer(respSerializer), value.value)
-                jsonEncoder.encodeJsonElement(element)
-            }
-            is JsonRpcMessage.NotificationMessage -> {
-                val element = jsonEncoder.json.encodeToJsonElement(JsonRpcNotificationSerializer(notiSerializer), value.value)
-                jsonEncoder.encodeJsonElement(element)
-            }
-            is JsonRpcMessage.ErrorMessage -> {
-                val element = jsonEncoder.json.encodeToJsonElement(JsonRpcError.serializer(), value.value)
-                jsonEncoder.encodeJsonElement(element)
-            }
+public fun <Req, Resp, Not> JsonRpcMessage.Companion.response(response: Resp, id: RequestId): JsonRpcMessage<Req, Resp, Not<Any?>> = JsonRpcMessage.Response(JsonRpcResponse(jsonrpc = JsonRpcVersion20(), id = id, result = response))
+
+public fun <Req, Resp, Not> JsonRpcMessage.Companion.error(error: ErrorData, id: RequestId): JsonRpcMessage<Req, Resp, Not<Any?>> = JsonRpcMessage.Error(JsonRpcError(jsonrpc = JsonRpcVersion20(), id = id, error = error))
+
+public fun <Req, Resp, Not> JsonRpcMessage.Companion.notification(notification: Not<Any?>): JsonRpcMessage<Req, Resp, Not<Any?>> = JsonRpcMessage.Notification(JsonRpcNotification(jsonrpc = JsonRpcVersion20(), notification = notification))
+
+public fun <Req, Resp, Not> JsonRpcMessage<Req, Resp, Not<Any?>>.intoRequest(): Pair<Req, RequestId>? =
+    when (this) {
+        is JsonRpcMessage.Request<*, *, *> -> {
+            val (r) = this as JsonRpcMessage.Request<*, *, *>
+            Pair(r.request, r.id)
         }
+        else -> null
     }
 
-    override fun deserialize(decoder: Decoder): JsonRpcMessage<Req, Resp, Noti> {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("JsonRpcMessage can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val json = jsonDecoder.json
-
-        return if (obj.containsKey("id")) {
-            if (obj.containsKey("error")) {
-                JsonRpcMessage.ErrorMessage(json.decodeFromJsonElement(JsonRpcError.serializer(), element))
-            } else if (obj.containsKey("result")) {
-                JsonRpcMessage.ResponseMessage(json.decodeFromJsonElement(JsonRpcResponse.serializer(respSerializer), element))
-            } else {
-                JsonRpcMessage.RequestMessage(json.decodeFromJsonElement(JsonRpcRequestSerializer(reqSerializer), element))
-            }
-        } else {
-            JsonRpcMessage.NotificationMessage(json.decodeFromJsonElement(JsonRpcNotificationSerializer(notiSerializer), element))
+public fun <Req, Resp, Not> JsonRpcMessage<Req, Resp, Not<Any?>>.intoResponse(): Pair<Resp, RequestId>? =
+    when (this) {
+        is JsonRpcMessage.Response<*, *, *> -> {
+            val (r) = this as JsonRpcMessage.Response<*, *, *>
+            Pair(r.result, r.id)
         }
+        else -> null
     }
-}
 
-class JsonRpcErrorException(
-    val errorData: ErrorData,
-) : IllegalStateException(errorData.message)
+public fun <Req, Resp, Not> JsonRpcMessage<Req, Resp, Not<Any?>>.intoNotification(): Not<Any?>? =
+    when (this) {
+        is JsonRpcMessage.Notification<*, *, *> -> {
+            val (n) = this as JsonRpcMessage.Notification<*, *, *>
+            n.notification
+        }
+        else -> null
+    }
+
+public fun <Req, Resp, Not> JsonRpcMessage<Req, Resp, Not<Any?>>.intoError(): Pair<ErrorData, RequestId>? =
+    when (this) {
+        is JsonRpcMessage.Error<*, *, *> -> {
+            val (e) = this as JsonRpcMessage.Error<*, *, *>
+            Pair(e.error, e.id)
+        }
+        else -> null
+    }
+
+public fun <Req, Resp, Not> JsonRpcMessage<Req, Resp, Not<Any?>>.intoResult(): Pair<Result<Resp, ErrorData>, RequestId>? =
+    when (this) {
+        is JsonRpcMessage.Response<*, *, *> -> {
+            val (r) = this as JsonRpcMessage.Response<*, *, *>
+            Pair(Result.Ok(r.result), r.id)
+        }
+        is JsonRpcMessage.Error<*, *, *> -> {
+            val (e) = this as JsonRpcMessage.Error<*, *, *>
+            Pair(Result.Err(e.error), e.id)
+        }
+        else -> null
+    }
+
+// =============================================================================
+// INITIALIZATION AND CONNECTION SETUP
+// =============================================================================
 
 /**
+ * # Empty result
  * A response that indicates success but carries no data.
  */
-typealias EmptyResult = EmptyObject
+public typealias EmptyResult = EmptyObject
+
+public fun fromEmptyResult(value: Unit): EmptyResult = EmptyResult()
+
+public fun from(value: EmptyResult) {}
 
 /**
  * A catch-all response either side can use for custom requests.
  */
-@Serializable
-data class CustomResult(
-    val value: JsonElement,
+public open class CustomResult(
+    public var value: Value,
 ) {
+    public var field0: Value
+        get() = value
+        set(v) {
+            value = v
+        }
+
+    public open fun clone(): CustomResult = CustomResult(value)
+
     /**
      * Deserialize the result into a strongly-typed structure.
      */
-    inline fun <reified T> resultAs(json: Json = modelJson): Result<T> =
-        runCatching { json.decodeFromJsonElement<T>(value) }
+    public open fun <T : DeserializeOwned> resultAs(): Result<T, Error> = fromValue(this.value.clone())
 
-    companion object {
-        fun new(result: JsonElement): CustomResult =
-            CustomResult(result)
+    public companion object {
+        public fun new(result: Value): CustomResult = CustomResult(result)
     }
 }
 
-@Serializable
-data class CancelledNotificationParam(
-    @SerialName("requestId")
-    val requestId: RequestId,
-    val reason: String? = null,
-)
+public open class CancelledNotificationParam(
+    public var requestId: RequestId,
+    public var reason: String?,
+) {
+    public open fun clone(): CancelledNotificationParam = CancelledNotificationParam(requestId, reason)
 
-data object CancelledNotificationMethod : ConstString {
-    override val value: String = "notifications/cancelled"
+    public companion object
+}
+
+public open class CancelledNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): CancelledNotificationMethod = CancelledNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/cancelled".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/cancelled"
+
+        public fun <D> deserialize(deserializer: D): Result<CancelledNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CancelledNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/cancelled") {
+                Result.Ok<CancelledNotificationMethod, Error>(CancelledNotificationMethod())
+            } else {
+                Result.Err<CancelledNotificationMethod, Error>(Error.custom("expect const string value \"notifications/cancelled\""))
+            }
+        }
+
+        public fun schemaName(): String = "CancelledNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/cancelled"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
- * Cancellation notification sent by either side for a previously issued request.
+ * # Cancellation
+ * This notification can be sent by either side to indicate that it is cancelling a previously-issued request.
+ *
+ * The request SHOULD still be in-flight, but due to communication latency, it is always possible that this notification MAY arrive after the request has already finished.
+ *
+ * This notification indicates that the result will be unused, so any associated processing SHOULD cease.
+ *
+ * A client MUST NOT attempt to cancel its `initialize` request.
  */
-@Serializable
-data class CancelledNotification(
-    val method: String = CancelledNotificationMethod.value,
-    val params: CancelledNotificationParam,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-) {
-    companion object {
-        fun new(params: CancelledNotificationParam): CancelledNotification =
-            CancelledNotification(params = params)
-    }
-}
+public typealias CancelledNotification = Notification<CancelledNotificationMethod, CancelledNotificationParam>
 
 /**
  * A catch-all notification either side can use to send custom messages to its peer.
  *
- * This preserves the raw method name and parameters payload so handlers can
+ * This preserves the raw `method` name and `params` payload so handlers can
  * deserialize them into domain-specific types.
  */
-@Serializable
-data class CustomNotification(
-    val method: String,
-    val params: JsonElement? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-) {
+public open class CustomNotification(
+    public var method: String,
+    public var params: Value?,
     /**
-     * Deserialize parameters into a strongly-typed structure.
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
      */
-    inline fun <reified T> paramsAs(json: Json = modelJson): Result<T?> =
-        runCatching { params?.let { json.decodeFromJsonElement<T>(it) } }
+    public var extensions: Extensions,
+) {
+    public open fun clone(): CustomNotification = CustomNotification(method, params, extensions)
 
-    companion object {
-        fun new(method: String, params: JsonElement?): CustomNotification =
-            CustomNotification(method, params)
+    /**
+     * Deserialize `params` into a strongly-typed structure.
+     */
+    public open fun <T : DeserializeOwned> paramsAs(): Result<T?, Error> = this.params?.let({ params -> fromValue(params.clone()) }).transpose()
+
+    public companion object {
+        public fun new(method: Any, params: Value?): CustomNotification = CustomNotification(method = method.into(), params = params, extensions = Extensions.default())
     }
 }
 
 /**
  * A catch-all request either side can use to send custom messages to its peer.
  *
- * This preserves the raw method name and parameters payload so handlers can
+ * This preserves the raw `method` name and `params` payload so handlers can
  * deserialize them into domain-specific types.
  */
-@Serializable
-data class CustomRequest(
-    val method: String,
-    val params: JsonElement? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-) {
+public open class CustomRequest(
+    public var method: String,
+    public var params: Value?,
     /**
-     * Deserialize parameters into a strongly-typed structure.
+     * extensions will carry anything possible in the context, including [Meta]
+     *
+     * this is similar with the Extensions in `http` crate
      */
-    inline fun <reified T> paramsAs(json: Json = modelJson): Result<T?> =
-        runCatching { params?.let { json.decodeFromJsonElement<T>(it) } }
+    public var extensions: Extensions,
+) {
+    public open fun clone(): CustomRequest = CustomRequest(method, params, extensions)
 
-    companion object {
-        fun new(method: String, params: JsonElement?): CustomRequest =
-            CustomRequest(method, params)
+    /**
+     * Deserialize `params` into a strongly-typed structure.
+     */
+    public open fun <T : DeserializeOwned> paramsAs(): Result<T?, Error> = this.params?.let({ params -> fromValue(params.clone()) }).transpose()
+
+    public companion object {
+        public fun new(method: Any, params: Value?): CustomRequest = CustomRequest(method = method.into(), params = params, extensions = Extensions.default())
     }
 }
 
-data object InitializeRequestMethod : ConstString {
-    override val value: String = "initialize"
+public open class InitializeResultMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): InitializeResultMethod = InitializeResultMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "initialize".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "initialize"
+
+        public fun <D> deserialize(deserializer: D): Result<InitializeResultMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<InitializeResultMethod, Error>(tryResult.errValue()) }
+            return if (s == "initialize") {
+                Result.Ok<InitializeResultMethod, Error>(InitializeResultMethod())
+            } else {
+                Result.Err<InitializeResultMethod, Error>(Error.custom("expect const string value \"initialize\""))
+            }
+        }
+
+        public fun schemaName(): String = "InitializeResultMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("initialize"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
- * This request is sent from the client to the server when it first connects,
- * asking it to begin initialization.
+ * # Initialization
+ * This request is sent from the client to the server when it first connects, asking it to begin initialization.
  */
-@Serializable
-data class InitializeRequest(
-    val method: String = InitializeRequestMethod.value,
-    val params: InitializeRequestParams = InitializeRequestParams.default(),
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
+public typealias InitializeRequest = Request<InitializeResultMethod, InitializeRequestParams>
 
-    companion object {
-        fun new(method: ConstString, params: InitializeRequestParams): InitializeRequest =
-            InitializeRequest(method = method.value, params = params)
+public open class InitializedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): InitializedNotificationMethod = InitializedNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/initialized".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/initialized"
+
+        public fun <D> deserialize(deserializer: D): Result<InitializedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<InitializedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/initialized") {
+                Result.Ok<InitializedNotificationMethod, Error>(InitializedNotificationMethod())
+            } else {
+                Result.Err<InitializedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/initialized\""))
+            }
+        }
+
+        public fun schemaName(): String = "InitializedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/initialized"))
+            return Schema.from(schemaMap)
+        }
     }
-}
-
-data object InitializedNotificationMethod : ConstString {
-    override val value: String = "notifications/initialized"
 }
 
 /**
  * This notification is sent from the client to the server after initialization has finished.
  */
-typealias InitializedNotification = NotificationNoParam
+public typealias InitializedNotification = NotificationNoParam<InitializedNotificationMethod>
 
 /**
  * Parameters sent by a client when initializing a connection to an MCP server.
+ *
+ * This contains the client's protocol version, capabilities, and implementation
+ * information, allowing the server to understand what the client supports.
  */
-@Serializable
-data class InitializeRequestParams(
+public open class InitializeRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
+    public var meta: Meta?,
     /**
-     * The MCP protocol version this client supports.
+     * The MCP protocol version this client supports
      */
-    @SerialName("protocolVersion")
-    val protocolVersion: ProtocolVersion,
+    public var protocolVersion: ProtocolVersion,
     /**
-     * The capabilities this client supports.
+     * The capabilities this client supports (sampling, roots, etc.)
      */
-    val capabilities: ClientCapabilities,
+    public var capabilities: ClientCapabilities,
     /**
-     * Information about the client implementation.
+     * Information about the client implementation
      */
-    @SerialName("clientInfo")
-    val clientInfo: Implementation,
+    public var clientInfo: Implementation,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): InitializeRequestParams = InitializeRequestParams(meta, protocolVersion, capabilities, clientInfo)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
 
-    companion object {
-        fun default(): InitializeRequestParams =
-            InitializeRequestParams(
-                protocolVersion = ProtocolVersion(),
-                capabilities = ClientCapabilities(),
-                clientInfo = Implementation.fromBuildEnv(),
-            )
-    }
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
 }
 
 /**
- * Deprecated: use [InitializeRequestParams] instead.
+ * Deprecated: Use [InitializeRequestParams] instead (SEP-1319 compliance).
  */
-@Deprecated("Use InitializeRequestParams instead")
-typealias InitializeRequestParam = InitializeRequestParams
+public typealias InitializeRequestParam = InitializeRequestParams
 
 /**
  * The server's response to an initialization request.
+ *
+ * Contains the server's protocol version, capabilities, and implementation
+ * information, along with optional instructions for the client.
  */
-@Serializable
-data class InitializeResult(
+public open class InitializeResult(
     /**
-     * The MCP protocol version this server supports.
+     * The MCP protocol version this server supports
      */
-    @SerialName("protocolVersion")
-    val protocolVersion: ProtocolVersion,
+    public var protocolVersion: ProtocolVersion,
     /**
-     * The capabilities this server provides.
+     * The capabilities this server provides (tools, resources, prompts, etc.)
      */
-    val capabilities: ServerCapabilities,
+    public var capabilities: ServerCapabilities,
     /**
-     * Information about the server implementation.
+     * Information about the server implementation
      */
-    @SerialName("serverInfo")
-    val serverInfo: Implementation,
+    public var serverInfo: Implementation,
     /**
-     * Optional human-readable instructions about using this server.
+     * Optional human-readable instructions about using this server
      */
-    val instructions: String? = null,
+    public var instructions: String?,
 ) {
-    companion object {
-        fun default(): InitializeResult =
-            InitializeResult(
-                protocolVersion = ProtocolVersion(),
-                capabilities = ServerCapabilities(),
-                serverInfo = Implementation.fromBuildEnv(),
-                instructions = null,
-            )
-    }
+    public open fun clone(): InitializeResult = InitializeResult(protocolVersion, capabilities, serverInfo, instructions)
+
+    public companion object
 }
 
-typealias ServerInfo = InitializeResult
-typealias ClientInfo = InitializeRequestParams
+public typealias ServerInfo = InitializeResult
+
+public typealias ClientInfo = InitializeRequestParams
+
+public fun defaultServerInfo(): ServerInfo = ServerInfo(protocolVersion = ProtocolVersion.default(), capabilities = ServerCapabilities.default(), serverInfo = Implementation.fromBuildEnv(), instructions = null)
+
+public fun defaultClientInfo(): ClientInfo = ClientInfo(meta = null, protocolVersion = ProtocolVersion.default(), capabilities = ClientCapabilities.default(), clientInfo = Implementation.fromBuildEnv())
 
 /**
  * A URL pointing to an icon resource or a base64-encoded data URI.
+ *
+ * Clients that support rendering icons MUST support at least the following MIME types:
+ * - image/png - PNG images (safe, universal compatibility)
+ * - image/jpeg (and image/jpg) - JPEG images (safe, universal compatibility)
+ *
+ * Clients that support rendering icons SHOULD also support:
+ * - image/svg+xml - SVG images (scalable but requires security precautions)
+ * - image/webp - WebP images (modern, efficient format)
  */
-@Serializable
-data class Icon(
+public open class Icon(
     /**
-     * A standard URI pointing to an icon resource.
+     * A standard URI pointing to an icon resource
      */
-    val src: String,
+    public var src: String,
     /**
-     * Optional override if the server's MIME type is missing or generic.
+     * Optional override if the server's MIME type is missing or generic
      */
-    @SerialName("mimeType")
-    val mimeType: String? = null,
+    public var mimeType: String?,
     /**
-     * Size specification, each string should be in width-by-height format or
-     * any for scalable formats.
+     * Size specification, each string should be in WxH format (e.g., `\"48x48\"`, `\"96x96\"`) or `\"any\"` for scalable formats like SVG
      */
-    val sizes: List<String>? = null,
-)
-
-@Serializable
-data class Implementation(
-    val name: String,
-    val title: String? = null,
-    val version: String,
-    @SerialName("description")
-    val descriptionText: String? = null,
-    val icons: List<Icon>? = null,
-    @SerialName("websiteUrl")
-    val websiteUrl: String? = null,
+    public var sizes: List<String>?,
 ) {
-    companion object {
-        fun fromBuildEnv(): Implementation =
-            Implementation(
-                name = "rmcp-kotlin",
-                title = null,
-                version = "0.1.0",
-                descriptionText = null,
-                icons = null,
-                websiteUrl = null,
-            )
+    public open fun clone(): Icon = Icon(src, mimeType, sizes)
 
-        fun default(): Implementation =
-            fromBuildEnv()
+    public companion object
+}
+
+public open class Implementation(
+    public var name: String,
+    public var title: String?,
+    public var version: String,
+    public var description: String?,
+    public var icons: List<Icon>?,
+    public var websiteUrl: String?,
+) {
+    public open fun clone(): Implementation = Implementation(name, title, version, description, icons, websiteUrl)
+
+    public companion object {
+        public fun default(): Implementation = Implementation.fromBuildEnv()
+
+        public fun fromBuildEnv(): Implementation = Implementation(name = env("CARGO_CRATE_NAME").toOwned(), title = null, version = env("CARGO_PKG_VERSION").toOwned(), description = null, icons = null, websiteUrl = null)
     }
 }
 
-@Serializable
-data class PaginatedRequestParams(
+public open class PaginatedRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    val cursor: String? = null,
+    public var meta: Meta?,
+    public var cursor: String?,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): PaginatedRequestParams = PaginatedRequestParams(meta, cursor)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
 }
 
 /**
- * Deprecated: use [PaginatedRequestParams] instead.
+ * Deprecated: Use [PaginatedRequestParams] instead (SEP-1319 compliance).
  */
-@Deprecated("Use PaginatedRequestParams instead")
-typealias PaginatedRequestParam = PaginatedRequestParams
+public typealias PaginatedRequestParam = PaginatedRequestParams
 
-data object PingRequestMethod : ConstString {
-    override val value: String = "ping"
+public open class PingRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): PingRequestMethod = PingRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "ping".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "ping"
+
+        public fun <D> deserialize(deserializer: D): Result<PingRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<PingRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "ping") {
+                Result.Ok<PingRequestMethod, Error>(PingRequestMethod())
+            } else {
+                Result.Err<PingRequestMethod, Error>(Error.custom("expect const string value \"ping\""))
+            }
+        }
+
+        public fun schemaName(): String = "PingRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("ping"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
-typealias PingRequest = RequestNoParam
+public typealias PingRequest = RequestNoParam<PingRequestMethod>
 
-@Serializable
-data class ProgressNotificationParam(
-    @SerialName("progressToken")
-    val progressToken: ProgressToken,
+public open class ProgressNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ProgressNotificationMethod = ProgressNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/progress".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/progress"
+
+        public fun <D> deserialize(deserializer: D): Result<ProgressNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ProgressNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/progress") {
+                Result.Ok<ProgressNotificationMethod, Error>(ProgressNotificationMethod())
+            } else {
+                Result.Err<ProgressNotificationMethod, Error>(Error.custom("expect const string value \"notifications/progress\""))
+            }
+        }
+
+        public fun schemaName(): String = "ProgressNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/progress"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public open class ProgressNotificationParam(
+    public var progressToken: ProgressToken,
     /**
-     * The progress thus far. This should increase every time progress is made,
-     * even if the total is unknown.
+     * The progress thus far. This should increase every time progress is made, even if the total is unknown.
      */
-    val progress: Double,
+    public var progress: Double,
     /**
-     * Total number of items to process or total progress required, if known.
+     * Total number of items to process (or total progress required), if known
      */
-    val total: Double? = null,
+    public var total: Double?,
     /**
      * An optional message describing the current progress.
      */
-    val message: String? = null,
-)
-
-data object ProgressNotificationMethod : ConstString {
-    override val value: String = "notifications/progress"
-}
-
-@Serializable
-data class ProgressNotification(
-    val method: String = ProgressNotificationMethod.value,
-    val params: ProgressNotificationParam,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+    public var message: String?,
 ) {
-    companion object {
-        fun new(params: ProgressNotificationParam): ProgressNotification =
-            ProgressNotification(params = params)
-    }
+    public open fun clone(): ProgressNotificationParam = ProgressNotificationParam(progressToken, progress, total, message)
+
+    public companion object
 }
 
-typealias Cursor = String
+public typealias ProgressNotification = Notification<ProgressNotificationMethod, ProgressNotificationParam>
 
-@Serializable
-data class ListResourcesResult(
-    @SerialName("_meta")
-    val meta: Meta? = null,
-    @SerialName("nextCursor")
-    val nextCursor: Cursor? = null,
-    val resources: List<Resource> = emptyList(),
-) {
-    companion object {
-        fun withAllItems(items: List<Resource>): ListResourcesResult =
-            ListResourcesResult(resources = items)
+public typealias Cursor = String
+
+public open class ListResourcesRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListResourcesRequestMethod = ListResourcesRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "resources/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "resources/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListResourcesRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListResourcesRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "resources/list") {
+                Result.Ok<ListResourcesRequestMethod, Error>(ListResourcesRequestMethod())
+            } else {
+                Result.Err<ListResourcesRequestMethod, Error>(Error.custom("expect const string value \"resources/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListResourcesRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("resources/list"))
+            return Schema.from(schemaMap)
+        }
     }
-}
-
-@Serializable
-data class ListResourceTemplatesResult(
-    @SerialName("_meta")
-    val meta: Meta? = null,
-    @SerialName("nextCursor")
-    val nextCursor: Cursor? = null,
-    @SerialName("resourceTemplates")
-    val resourceTemplates: List<ResourceTemplate> = emptyList(),
-) {
-    companion object {
-        fun withAllItems(items: List<ResourceTemplate>): ListResourceTemplatesResult =
-            ListResourceTemplatesResult(resourceTemplates = items)
-    }
-}
-
-data object ListResourcesRequestMethod : ConstString {
-    override val value: String = "resources/list"
 }
 
 /**
- * Request to list all available resources from a server.
+ * Request to list all available resources from a server
  */
-@Serializable
-data class ListResourcesRequest(
-    val method: String = ListResourcesRequestMethod.value,
-    val params: PaginatedRequestParams? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+public typealias ListResourcesRequest = RequestOptionalParam<ListResourcesRequestMethod, PaginatedRequestParams>
+
+public open class ListResourcesResult(
+    public var meta: Meta?,
+    public var nextCursor: Cursor?,
+    public var resources: List<Resource>,
 ) {
-    companion object {
-        fun withParam(params: PaginatedRequestParams): ListResourcesRequest =
-            ListResourcesRequest(params = params)
+    public open fun clone(): ListResourcesResult = ListResourcesResult(meta, nextCursor, resources)
+
+    public companion object {
+        public fun withAllItems(items: List<Resource>): ListResourcesResult = ListResourcesResult(meta = null, nextCursor = null, resources = items)
     }
 }
 
-data object ListResourceTemplatesRequestMethod : ConstString {
-    override val value: String = "resources/templates/list"
-}
+public open class ListResourceTemplatesRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListResourceTemplatesRequestMethod = ListResourceTemplatesRequestMethod()
 
-/**
- * Request to list all available resource templates from a server.
- */
-@Serializable
-data class ListResourceTemplatesRequest(
-    val method: String = ListResourceTemplatesRequestMethod.value,
-    val params: PaginatedRequestParams? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-) {
-    companion object {
-        fun withParam(params: PaginatedRequestParams): ListResourceTemplatesRequest =
-            ListResourceTemplatesRequest(params = params)
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "resources/templates/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "resources/templates/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListResourceTemplatesRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListResourceTemplatesRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "resources/templates/list") {
+                Result.Ok<ListResourceTemplatesRequestMethod, Error>(ListResourceTemplatesRequestMethod())
+            } else {
+                Result.Err<ListResourceTemplatesRequestMethod, Error>(Error.custom("expect const string value \"resources/templates/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListResourceTemplatesRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("resources/templates/list"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-data object ReadResourceRequestMethod : ConstString {
-    override val value: String = "resources/read"
+/**
+ * Request to list all available resource templates from a server
+ */
+public typealias ListResourceTemplatesRequest = RequestOptionalParam<ListResourceTemplatesRequestMethod, PaginatedRequestParams>
+
+public open class ListResourceTemplatesResult(
+    public var meta: Meta?,
+    public var nextCursor: Cursor?,
+    public var resourceTemplates: List<ResourceTemplate>,
+) {
+    public open fun clone(): ListResourceTemplatesResult = ListResourceTemplatesResult(meta, nextCursor, resourceTemplates)
+
+    public companion object {
+        public fun withAllItems(items: List<ResourceTemplate>): ListResourceTemplatesResult = ListResourceTemplatesResult(meta = null, nextCursor = null, resourceTemplates = items)
+    }
+}
+
+public open class ReadResourceRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ReadResourceRequestMethod = ReadResourceRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "resources/read".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "resources/read"
+
+        public fun <D> deserialize(deserializer: D): Result<ReadResourceRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ReadResourceRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "resources/read") {
+                Result.Ok<ReadResourceRequestMethod, Error>(ReadResourceRequestMethod())
+            } else {
+                Result.Err<ReadResourceRequestMethod, Error>(Error.custom("expect const string value \"resources/read\""))
+            }
+        }
+
+        public fun schemaName(): String = "ReadResourceRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("resources/read"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
- * Parameters for reading a specific resource.
+ * Parameters for reading a specific resource
  */
-@Serializable
-data class ReadResourceRequestParams(
+public open class ReadResourceRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
+    public var meta: Meta?,
     /**
-     * The URI of the resource to read.
+     * The URI of the resource to read
      */
-    val uri: String,
+    public var uri: String,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): ReadResourceRequestParams = ReadResourceRequestParams(meta, uri)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
 }
 
 /**
- * Deprecated: use [ReadResourceRequestParams] instead.
+ * Deprecated: Use [ReadResourceRequestParams] instead (SEP-1319 compliance).
  */
-@Deprecated("Use ReadResourceRequestParams instead")
-typealias ReadResourceRequestParam = ReadResourceRequestParams
+public typealias ReadResourceRequestParam = ReadResourceRequestParams
 
 /**
- * Result containing the contents of a read resource.
+ * Result containing the contents of a read resource
  */
-@Serializable
-data class ReadResourceResult(
+public open class ReadResourceResult(
     /**
-     * The actual content of the resource.
+     * The actual content of the resource
      */
-    val contents: List<ResourceContents>,
-)
-
-/**
- * Request to read a specific resource.
- */
-@Serializable
-data class ReadResourceRequest(
-    val method: String = ReadResourceRequestMethod.value,
-    val params: ReadResourceRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: ReadResourceRequestParams): ReadResourceRequest =
-            ReadResourceRequest(params = params)
-    }
-}
-
-data object ResourceListChangedNotificationMethod : ConstString {
-    override val value: String = "notifications/resources/list_changed"
-}
-
-/**
- * Notification sent when the list of available resources changes.
- */
-typealias ResourceListChangedNotification = NotificationNoParam
-
-data object SubscribeRequestMethod : ConstString {
-    override val value: String = "resources/subscribe"
-}
-
-/**
- * Parameters for subscribing to resource updates.
- */
-@Serializable
-data class SubscribeRequestParams(
-    /**
-     * Protocol-level metadata for this request.
-     */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    /**
-     * The URI of the resource to subscribe to.
-     */
-    val uri: String,
-) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
-
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
-}
-
-@Deprecated("Use SubscribeRequestParams instead")
-typealias SubscribeRequestParam = SubscribeRequestParams
-
-/**
- * Request to subscribe to resource updates.
- */
-@Serializable
-data class SubscribeRequest(
-    val method: String = SubscribeRequestMethod.value,
-    val params: SubscribeRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: SubscribeRequestParams): SubscribeRequest =
-            SubscribeRequest(params = params)
-    }
-}
-
-data object UnsubscribeRequestMethod : ConstString {
-    override val value: String = "resources/unsubscribe"
-}
-
-/**
- * Parameters for unsubscribing from resource updates.
- */
-@Serializable
-data class UnsubscribeRequestParams(
-    /**
-     * Protocol-level metadata for this request.
-     */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    /**
-     * The URI of the resource to unsubscribe from.
-     */
-    val uri: String,
-) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
-
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
-}
-
-@Deprecated("Use UnsubscribeRequestParams instead")
-typealias UnsubscribeRequestParam = UnsubscribeRequestParams
-
-/**
- * Request to unsubscribe from resource updates.
- */
-@Serializable
-data class UnsubscribeRequest(
-    val method: String = UnsubscribeRequestMethod.value,
-    val params: UnsubscribeRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: UnsubscribeRequestParams): UnsubscribeRequest =
-            UnsubscribeRequest(params = params)
-    }
-}
-
-data object ResourceUpdatedNotificationMethod : ConstString {
-    override val value: String = "notifications/resources/updated"
-}
-
-/**
- * Parameters for a resource update notification.
- */
-@Serializable
-data class ResourceUpdatedNotificationParam(
-    /**
-     * The URI of the resource that was updated.
-     */
-    val uri: String,
-)
-
-/**
- * Notification sent when a subscribed resource is updated.
- */
-@Serializable
-data class ResourceUpdatedNotification(
-    val method: String = ResourceUpdatedNotificationMethod.value,
-    val params: ResourceUpdatedNotificationParam,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+    public var contents: List<ResourceContents>,
 ) {
-    companion object {
-        fun new(params: ResourceUpdatedNotificationParam): ResourceUpdatedNotification =
-            ResourceUpdatedNotification(params = params)
-    }
-}
+    public open fun clone(): ReadResourceResult = ReadResourceResult(contents)
 
-data object ListPromptsRequestMethod : ConstString {
-    override val value: String = "prompts/list"
+    public companion object
 }
 
 /**
- * Request to list all available prompts from a server.
+ * Request to read a specific resource
  */
-@Serializable
-data class ListPromptsRequest(
-    val method: String = ListPromptsRequestMethod.value,
-    val params: PaginatedRequestParams? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
-) {
-    companion object {
-        fun withParam(params: PaginatedRequestParams): ListPromptsRequest =
-            ListPromptsRequest(params = params)
-    }
-}
+public typealias ReadResourceRequest = Request<ReadResourceRequestMethod, ReadResourceRequestParams>
 
-@Serializable
-data class ListPromptsResult(
-    @SerialName("_meta")
-    val meta: Meta? = null,
-    @SerialName("nextCursor")
-    val nextCursor: Cursor? = null,
-    val prompts: List<Prompt> = emptyList(),
-) {
-    companion object {
-        fun withAllItems(items: List<Prompt>): ListPromptsResult =
-            ListPromptsResult(prompts = items)
-    }
-}
+public open class ResourceListChangedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ResourceListChangedNotificationMethod = ResourceListChangedNotificationMethod()
 
-data object GetPromptRequestMethod : ConstString {
-    override val value: String = "prompts/get"
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/resources/list_changed".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/resources/list_changed"
+
+        public fun <D> deserialize(deserializer: D): Result<ResourceListChangedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ResourceListChangedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/resources/list_changed") {
+                Result.Ok<ResourceListChangedNotificationMethod, Error>(ResourceListChangedNotificationMethod())
+            } else {
+                Result.Err<ResourceListChangedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/resources/list_changed\""))
+            }
+        }
+
+        public fun schemaName(): String = "ResourceListChangedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/resources/list_changed"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
- * Parameters for retrieving a specific prompt.
+ * Notification sent when the list of available resources changes
  */
-@Serializable
-data class GetPromptRequestParams(
+public typealias ResourceListChangedNotification = NotificationNoParam<ResourceListChangedNotificationMethod>
+
+public open class SubscribeRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): SubscribeRequestMethod = SubscribeRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "resources/subscribe".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "resources/subscribe"
+
+        public fun <D> deserialize(deserializer: D): Result<SubscribeRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<SubscribeRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "resources/subscribe") {
+                Result.Ok<SubscribeRequestMethod, Error>(SubscribeRequestMethod())
+            } else {
+                Result.Err<SubscribeRequestMethod, Error>(Error.custom("expect const string value \"resources/subscribe\""))
+            }
+        }
+
+        public fun schemaName(): String = "SubscribeRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("resources/subscribe"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Parameters for subscribing to resource updates
+ */
+public open class SubscribeRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    val name: String,
-    val arguments: JsonObject? = null,
+    public var meta: Meta?,
+    /**
+     * The URI of the resource to subscribe to
+     */
+    public var uri: String,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): SubscribeRequestParams = SubscribeRequestParams(meta, uri)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [SubscribeRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias SubscribeRequestParam = SubscribeRequestParams
+
+/**
+ * Request to subscribe to resource updates
+ */
+public typealias SubscribeRequest = Request<SubscribeRequestMethod, SubscribeRequestParams>
+
+public open class UnsubscribeRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): UnsubscribeRequestMethod = UnsubscribeRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "resources/unsubscribe".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "resources/unsubscribe"
+
+        public fun <D> deserialize(deserializer: D): Result<UnsubscribeRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<UnsubscribeRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "resources/unsubscribe") {
+                Result.Ok<UnsubscribeRequestMethod, Error>(UnsubscribeRequestMethod())
+            } else {
+                Result.Err<UnsubscribeRequestMethod, Error>(Error.custom("expect const string value \"resources/unsubscribe\""))
+            }
+        }
+
+        public fun schemaName(): String = "UnsubscribeRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("resources/unsubscribe"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-@Deprecated("Use GetPromptRequestParams instead")
-typealias GetPromptRequestParam = GetPromptRequestParams
-
 /**
- * Request to get a specific prompt.
+ * Parameters for unsubscribing from resource updates
  */
-@Serializable
-data class GetPromptRequest(
-    val method: String = GetPromptRequestMethod.value,
-    val params: GetPromptRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: GetPromptRequestParams): GetPromptRequest =
-            GetPromptRequest(params = params)
-    }
-}
-
-data object PromptListChangedNotificationMethod : ConstString {
-    override val value: String = "notifications/prompts/list_changed"
-}
-
-/**
- * Notification sent when the list of available prompts changes.
- */
-typealias PromptListChangedNotification = NotificationNoParam
-
-data object ToolListChangedNotificationMethod : ConstString {
-    override val value: String = "notifications/tools/list_changed"
-}
-
-/**
- * Notification sent when the list of available tools changes.
- */
-typealias ToolListChangedNotification = NotificationNoParam
-
-/**
- * Logging levels supported by the MCP protocol.
- */
-@Serializable
-enum class LoggingLevel {
-    @SerialName("debug")
-    Debug,
-
-    @SerialName("info")
-    Info,
-
-    @SerialName("notice")
-    Notice,
-
-    @SerialName("warning")
-    Warning,
-
-    @SerialName("error")
-    Error,
-
-    @SerialName("critical")
-    Critical,
-
-    @SerialName("alert")
-    Alert,
-
-    @SerialName("emergency")
-    Emergency,
-}
-
-data object SetLevelRequestMethod : ConstString {
-    override val value: String = "logging/setLevel"
-}
-
-/**
- * Parameters for setting the logging level.
- */
-@Serializable
-data class SetLevelRequestParams(
+public open class UnsubscribeRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
+    public var meta: Meta?,
     /**
-     * The desired logging level.
+     * The URI of the resource to unsubscribe from
      */
-    val level: LoggingLevel,
+    public var uri: String,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): UnsubscribeRequestParams = UnsubscribeRequestParams(meta, uri)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [UnsubscribeRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias UnsubscribeRequestParam = UnsubscribeRequestParams
+
+/**
+ * Request to unsubscribe from resource updates
+ */
+public typealias UnsubscribeRequest = Request<UnsubscribeRequestMethod, UnsubscribeRequestParams>
+
+public open class ResourceUpdatedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ResourceUpdatedNotificationMethod = ResourceUpdatedNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/resources/updated".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/resources/updated"
+
+        public fun <D> deserialize(deserializer: D): Result<ResourceUpdatedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ResourceUpdatedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/resources/updated") {
+                Result.Ok<ResourceUpdatedNotificationMethod, Error>(ResourceUpdatedNotificationMethod())
+            } else {
+                Result.Err<ResourceUpdatedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/resources/updated\""))
+            }
+        }
+
+        public fun schemaName(): String = "ResourceUpdatedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/resources/updated"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-@Deprecated("Use SetLevelRequestParams instead")
-typealias SetLevelRequestParam = SetLevelRequestParams
-
 /**
- * Request to set the logging level.
+ * Parameters for a resource update notification
  */
-@Serializable
-data class SetLevelRequest(
-    val method: String = SetLevelRequestMethod.value,
-    val params: SetLevelRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: SetLevelRequestParams): SetLevelRequest =
-            SetLevelRequest(params = params)
-    }
-}
-
-data object LoggingMessageNotificationMethod : ConstString {
-    override val value: String = "notifications/message"
-}
-
-/**
- * Parameters for a logging message notification.
- */
-@Serializable
-data class LoggingMessageNotificationParam(
+public open class ResourceUpdatedNotificationParam(
     /**
-     * The severity level of this log message.
+     * The URI of the resource that was updated
      */
-    val level: LoggingLevel,
-    /**
-     * Optional logger name that generated this message.
-     */
-    val logger: String? = null,
-    /**
-     * The actual log data.
-     */
-    val data: JsonElement,
-)
-
-/**
- * Notification containing a log message.
- */
-@Serializable
-data class LoggingMessageNotification(
-    val method: String = LoggingMessageNotificationMethod.value,
-    val params: LoggingMessageNotificationParam,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+    public var uri: String,
 ) {
-    companion object {
-        fun new(params: LoggingMessageNotificationParam): LoggingMessageNotification =
-            LoggingMessageNotification(params = params)
+    public open fun clone(): ResourceUpdatedNotificationParam = ResourceUpdatedNotificationParam(uri)
+
+    public companion object
+}
+
+/**
+ * Notification sent when a subscribed resource is updated
+ */
+public typealias ResourceUpdatedNotification = Notification<ResourceUpdatedNotificationMethod, ResourceUpdatedNotificationParam>
+
+public open class ListPromptsRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListPromptsRequestMethod = ListPromptsRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "prompts/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "prompts/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListPromptsRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListPromptsRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "prompts/list") {
+                Result.Ok<ListPromptsRequestMethod, Error>(ListPromptsRequestMethod())
+            } else {
+                Result.Err<ListPromptsRequestMethod, Error>(Error.custom("expect const string value \"prompts/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListPromptsRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("prompts/list"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-data object CreateMessageRequestMethod : ConstString {
-    override val value: String = "sampling/createMessage"
-}
+/**
+ * Request to list all available prompts from a server
+ */
+public typealias ListPromptsRequest = RequestOptionalParam<ListPromptsRequestMethod, PaginatedRequestParams>
 
-@Serializable
-data class CreateMessageRequest(
-    val method: String = CreateMessageRequestMethod.value,
-    val params: CreateMessageRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
+public open class ListPromptsResult(
+    public var meta: Meta?,
+    public var nextCursor: Cursor?,
+    public var prompts: List<Prompt>,
+) {
+    public open fun clone(): ListPromptsResult = ListPromptsResult(meta, nextCursor, prompts)
 
-    companion object {
-        fun new(params: CreateMessageRequestParams): CreateMessageRequest =
-            CreateMessageRequest(params = params)
+    public companion object {
+        public fun withAllItems(items: List<Prompt>): ListPromptsResult = ListPromptsResult(meta = null, nextCursor = null, prompts = items)
     }
 }
+
+public open class GetPromptRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): GetPromptRequestMethod = GetPromptRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "prompts/get".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "prompts/get"
+
+        public fun <D> deserialize(deserializer: D): Result<GetPromptRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<GetPromptRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "prompts/get") {
+                Result.Ok<GetPromptRequestMethod, Error>(GetPromptRequestMethod())
+            } else {
+                Result.Err<GetPromptRequestMethod, Error>(Error.custom("expect const string value \"prompts/get\""))
+            }
+        }
+
+        public fun schemaName(): String = "GetPromptRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("prompts/get"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Parameters for retrieving a specific prompt
+ */
+public open class GetPromptRequestParams(
+    /**
+     * Protocol-level metadata for this request (SEP-1319)
+     */
+    public var meta: Meta?,
+    public var name: String,
+    public var arguments: JsonObject?,
+) : RequestParamsMeta {
+    public open fun clone(): GetPromptRequestParams = GetPromptRequestParams(meta, name, arguments)
+
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [GetPromptRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias GetPromptRequestParam = GetPromptRequestParams
+
+/**
+ * Request to get a specific prompt
+ */
+public typealias GetPromptRequest = Request<GetPromptRequestMethod, GetPromptRequestParams>
+
+public open class PromptListChangedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): PromptListChangedNotificationMethod = PromptListChangedNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/prompts/list_changed".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/prompts/list_changed"
+
+        public fun <D> deserialize(deserializer: D): Result<PromptListChangedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<PromptListChangedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/prompts/list_changed") {
+                Result.Ok<PromptListChangedNotificationMethod, Error>(PromptListChangedNotificationMethod())
+            } else {
+                Result.Err<PromptListChangedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/prompts/list_changed\""))
+            }
+        }
+
+        public fun schemaName(): String = "PromptListChangedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/prompts/list_changed"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Notification sent when the list of available prompts changes
+ */
+public typealias PromptListChangedNotification = NotificationNoParam<PromptListChangedNotificationMethod>
+
+public open class ToolListChangedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ToolListChangedNotificationMethod = ToolListChangedNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/tools/list_changed".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/tools/list_changed"
+
+        public fun <D> deserialize(deserializer: D): Result<ToolListChangedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ToolListChangedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/tools/list_changed") {
+                Result.Ok<ToolListChangedNotificationMethod, Error>(ToolListChangedNotificationMethod())
+            } else {
+                Result.Err<ToolListChangedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/tools/list_changed\""))
+            }
+        }
+
+        public fun schemaName(): String = "ToolListChangedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/tools/list_changed"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Notification sent when the list of available tools changes
+ */
+public typealias ToolListChangedNotification = NotificationNoParam<ToolListChangedNotificationMethod>
+
+// =============================================================================
+// LOGGING
+// =============================================================================
+// match spec
+
+/**
+ * Logging levels supported by the MCP protocol
+ */
+public sealed class LoggingLevel {
+    public data object Debug : LoggingLevel()
+    public data object Info : LoggingLevel()
+    public data object Notice : LoggingLevel()
+    public data object Warning : LoggingLevel()
+    public data object Error : LoggingLevel()
+    public data object Critical : LoggingLevel()
+    public data object Alert : LoggingLevel()
+    public data object Emergency : LoggingLevel()
+
+    public fun rustEquals(other: LoggingLevel): Boolean = this == other
+
+    private fun kmDiscriminant(): Int =
+        when (this) {
+        Debug -> 0
+        Info -> 1
+        Notice -> 2
+        Warning -> 3
+        Error -> 4
+        Critical -> 5
+        Alert -> 6
+        Emergency -> 7
+        }
+
+    public fun toByte(): Byte = kmDiscriminant().toByte()
+
+    public fun toUByte(): UByte = kmDiscriminant().toUByte()
+
+    public fun toShort(): Short = kmDiscriminant().toShort()
+
+    public fun toUShort(): UShort = kmDiscriminant().toUShort()
+
+    public fun toInt(): Int = kmDiscriminant()
+
+    public fun toUInt(): UInt = kmDiscriminant().toUInt()
+
+    public fun toLong(): Long = kmDiscriminant().toLong()
+
+    public fun toULong(): ULong = kmDiscriminant().toULong()
+}
+
+public open class SetLevelRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): SetLevelRequestMethod = SetLevelRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "logging/setLevel".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "logging/setLevel"
+
+        public fun <D> deserialize(deserializer: D): Result<SetLevelRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<SetLevelRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "logging/setLevel") {
+                Result.Ok<SetLevelRequestMethod, Error>(SetLevelRequestMethod())
+            } else {
+                Result.Err<SetLevelRequestMethod, Error>(Error.custom("expect const string value \"logging/setLevel\""))
+            }
+        }
+
+        public fun schemaName(): String = "SetLevelRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("logging/setLevel"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Parameters for setting the logging level
+ */
+public open class SetLevelRequestParams(
+    /**
+     * Protocol-level metadata for this request (SEP-1319)
+     */
+    public var meta: Meta?,
+    /**
+     * The desired logging level
+     */
+    public var level: LoggingLevel,
+) : RequestParamsMeta {
+    public open fun clone(): SetLevelRequestParams = SetLevelRequestParams(meta, level)
+
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [SetLevelRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias SetLevelRequestParam = SetLevelRequestParams
+
+/**
+ * Request to set the logging level
+ */
+public typealias SetLevelRequest = Request<SetLevelRequestMethod, SetLevelRequestParams>
+
+public open class LoggingMessageNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): LoggingMessageNotificationMethod = LoggingMessageNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/message".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/message"
+
+        public fun <D> deserialize(deserializer: D): Result<LoggingMessageNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<LoggingMessageNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/message") {
+                Result.Ok<LoggingMessageNotificationMethod, Error>(LoggingMessageNotificationMethod())
+            } else {
+                Result.Err<LoggingMessageNotificationMethod, Error>(Error.custom("expect const string value \"notifications/message\""))
+            }
+        }
+
+        public fun schemaName(): String = "LoggingMessageNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/message"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+/**
+ * Parameters for a logging message notification
+ */
+public open class LoggingMessageNotificationParam(
+    /**
+     * The severity level of this log message
+     */
+    public var level: LoggingLevel,
+    /**
+     * Optional logger name that generated this message
+     */
+    public var logger: String?,
+    /**
+     * The actual log data
+     */
+    public var data: Value,
+) {
+    public open fun clone(): LoggingMessageNotificationParam = LoggingMessageNotificationParam(level, logger, data)
+
+    public companion object
+}
+
+/**
+ * Notification containing a log message
+ */
+public typealias LoggingMessageNotification = Notification<LoggingMessageNotificationMethod, LoggingMessageNotificationParam>
+
+public open class CreateMessageRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): CreateMessageRequestMethod = CreateMessageRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "sampling/createMessage".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "sampling/createMessage"
+
+        public fun <D> deserialize(deserializer: D): Result<CreateMessageRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CreateMessageRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "sampling/createMessage") {
+                Result.Ok<CreateMessageRequestMethod, Error>(CreateMessageRequestMethod())
+            } else {
+                Result.Err<CreateMessageRequestMethod, Error>(Error.custom("expect const string value \"sampling/createMessage\""))
+            }
+        }
+
+        public fun schemaName(): String = "CreateMessageRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("sampling/createMessage"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public typealias CreateMessageRequest = Request<CreateMessageRequestMethod, CreateMessageRequestParams>
 
 /**
  * Represents the role of a participant in a conversation or message exchange.
+ *
+ * Used in sampling and chat contexts to distinguish between different
+ * types of message senders in the conversation flow.
  */
-@Serializable
-enum class Role {
+public sealed class Role {
     /**
-     * A human user or client making a request.
+     * A human user or client making a request
      */
-    @SerialName("user")
-    User,
+    public data object User : Role()
+    /**
+     * An AI assistant or server providing a response
+     */
+    public data object Assistant : Role()
 
-    /**
-     * An AI assistant or server providing a response.
-     */
-    @SerialName("assistant")
-    Assistant,
+    public fun rustEquals(other: Role): Boolean = this == other
+
+    private fun kmDiscriminant(): Int =
+        when (this) {
+        User -> 0
+        Assistant -> 1
+        }
+
+    public fun toByte(): Byte = kmDiscriminant().toByte()
+
+    public fun toUByte(): UByte = kmDiscriminant().toUByte()
+
+    public fun toShort(): Short = kmDiscriminant().toShort()
+
+    public fun toUShort(): UShort = kmDiscriminant().toUShort()
+
+    public fun toInt(): Int = kmDiscriminant()
+
+    public fun toUInt(): UInt = kmDiscriminant().toUInt()
+
+    public fun toLong(): Long = kmDiscriminant().toLong()
+
+    public fun toULong(): ULong = kmDiscriminant().toULong()
 }
 
 /**
- * Tool selection mode.
+ * Tool selection mode (SEP-1577).
  */
-@Serializable
-enum class ToolChoiceMode {
+public sealed class ToolChoiceMode {
     /**
-     * Model decides whether to use tools.
+     * Model decides whether to use tools
      */
-    @SerialName("auto")
-    Auto,
-
+    public data object Auto : ToolChoiceMode()
     /**
-     * Model must use at least one tool.
+     * Model must use at least one tool
      */
-    @SerialName("required")
-    Required,
-
+    public data object Required : ToolChoiceMode()
     /**
-     * Model must not use tools.
+     * Model must not use tools
      */
-    @SerialName("none")
-    None,
-}
+    public data object None : ToolChoiceMode()
 
-/**
- * Tool choice configuration.
- */
-@Serializable
-data class ToolChoice(
-    val mode: ToolChoiceMode? = null,
-) {
-    companion object {
-        fun auto(): ToolChoice =
-            ToolChoice(ToolChoiceMode.Auto)
+    public fun rustEquals(other: ToolChoiceMode): Boolean = this == other
 
-        fun required(): ToolChoice =
-            ToolChoice(ToolChoiceMode.Required)
+    private fun kmDiscriminant(): Int =
+        when (this) {
+        Auto -> 0
+        Required -> 1
+        None -> 2
+        }
 
-        fun none(): ToolChoice =
-            ToolChoice(ToolChoiceMode.None)
+    public fun toByte(): Byte = kmDiscriminant().toByte()
+
+    public fun toUByte(): UByte = kmDiscriminant().toUByte()
+
+    public fun toShort(): Short = kmDiscriminant().toShort()
+
+    public fun toUShort(): UShort = kmDiscriminant().toUShort()
+
+    public fun toInt(): Int = kmDiscriminant()
+
+    public fun toUInt(): UInt = kmDiscriminant().toUInt()
+
+    public fun toLong(): Long = kmDiscriminant().toLong()
+
+    public fun toULong(): ULong = kmDiscriminant().toULong()
+
+    public companion object {
+        public fun default(): ToolChoiceMode = ToolChoiceMode.Auto
     }
 }
 
 /**
- * Single or array content wrapper.
+ * Tool choice configuration (SEP-1577).
  */
-@Serializable
-sealed class SamplingContent {
-    @Serializable
-    data class Single(
-        val item: SamplingMessageContent,
-    ) : SamplingContent()
+public open class ToolChoice(
+    public var mode: ToolChoiceMode?,
+) {
+    public open fun clone(): ToolChoice = ToolChoice(mode)
 
-    @Serializable
-    data class Multiple(
-        val items: List<SamplingMessageContent>,
-    ) : SamplingContent()
+    public companion object {
+        public fun auto(): ToolChoice = ToolChoice(mode = ToolChoiceMode.Auto)
+
+        public fun required(): ToolChoice = ToolChoice(mode = ToolChoiceMode.Required)
+
+        public fun none(): ToolChoice = ToolChoice(mode = ToolChoiceMode.None)
+    }
+}
+
+/**
+ * Single or array content wrapper (SEP-1577).
+ */
+public sealed class SamplingContent<T> {
+    public data class Single<T>(public var value: T) : SamplingContent<T>()
+    public data class Multiple<T>(public var value: List<T>) : SamplingContent<T>()
+
+    public fun rustEquals(other: SamplingContent<T>): Boolean = this == other
 
     /**
-     * Convert to a list regardless of whether it is single or multiple.
+     * Convert to a Vec regardless of whether it's single or multiple
      */
-    fun intoVec(): List<SamplingMessageContent> =
+    public open fun intoVec(): List<T> =
         when (this) {
-            is Single -> listOf(item)
-            is Multiple -> items
+            is SamplingContent.Single<*> -> {
+                val (item) = this as SamplingContent.Single<T>
+                mutableListOf(item)
+            }
+            is SamplingContent.Multiple<*> -> {
+                val (items) = this as SamplingContent.Multiple<T>
+                items
+            }
         }
 
     /**
-     * Check if the content is empty.
+     * Check if the content is empty
      */
-    fun isEmpty(): Boolean =
+    public open fun isEmpty(): Boolean =
         when (this) {
-            is Single -> false
-            is Multiple -> items.isEmpty()
+            is SamplingContent.Single<*> -> false
+            is SamplingContent.Multiple<*> -> {
+                val (items) = this as SamplingContent.Multiple<T>
+                items.isEmpty()
+            }
         }
 
     /**
-     * Get the number of content items.
+     * Get the number of content items
      */
-    fun len(): Int =
+    public open fun len(): Int =
         when (this) {
-            is Single -> 1
-            is Multiple -> items.size
+            is SamplingContent.Single<*> -> 1
+            is SamplingContent.Multiple<*> -> {
+                val (items) = this as SamplingContent.Multiple<T>
+                items.size
+            }
         }
 
     /**
-     * Get the first item if present.
+     * Get the first item if present
      */
-    fun first(): SamplingMessageContent? =
+    public open fun first(): T? =
         when (this) {
-            is Single -> item
-            is Multiple -> items.firstOrNull()
+            is SamplingContent.Single<*> -> {
+                val (item) = this as SamplingContent.Single<T>
+                item
+            }
+            is SamplingContent.Multiple<*> -> {
+                val (items) = this as SamplingContent.Multiple<T>
+                items.first()
+            }
         }
 
     /**
-     * Iterate over all content items.
+     * Iterate over all content items
      */
-    fun iter(): List<SamplingMessageContent> =
-        intoVec()
+    public open fun iter(): Any {
+        val items1: List<T> =
+            when (this) {
+                is SamplingContent.Single<*> -> {
+                    val (item) = this as SamplingContent.Single<T>
+                    mutableListOf(item)
+                }
+                is SamplingContent.Multiple<*> -> {
+                    val (items) = this as SamplingContent.Multiple<T>
+                    items.iter().toMutableList()
+                }
+            }
+        return ArrayDeque((items1).toList())
+    }
 
-    companion object {
-        fun default(): SamplingContent =
-            Multiple(emptyList())
+    public companion object {
+        public fun <T> default(): SamplingContent<T> = SamplingContent.Multiple(mutableListOf())
 
-        fun from(item: SamplingMessageContent): SamplingContent =
-            Single(item)
+        public fun <T> from(item: T): SamplingContent<T> = SamplingContent.Single(item)
 
-        fun from(items: List<SamplingMessageContent>): SamplingContent =
-            Multiple(items)
+        public fun <T> from(items: List<T>): SamplingContent<T> = SamplingContent.Multiple(items)
     }
 }
 
 /**
  * A message in a sampling conversation, containing a role and content.
+ *
+ * This represents a single message in a conversation flow, used primarily
+ * in LLM sampling requests where the conversation history is important
+ * for generating appropriate responses.
  */
-@Serializable
-data class SamplingMessage(
+public open class SamplingMessage internal constructor(
     /**
-     * The role of the message sender.
+     * The role of the message sender (User or Assistant)
      */
-    val role: Role,
-    /**
-     * The actual content of the message.
-     */
-    val content: SamplingContent,
-    @SerialName("_meta")
-    val meta: Meta? = null,
+    public var role: Role,
+    contentCtorArg: SamplingContent<SamplingMessageContent>,
+    public var meta: Meta?,
 ) {
-    companion object {
-        fun new(role: Role, content: SamplingMessageContent): SamplingMessage =
-            SamplingMessage(role, SamplingContent.Single(content), null)
+    /**
+     * The actual content of the message (text, image, audio, tool use, or tool result)
+     */
+    public var content: SamplingContent<SamplingMessageContent> = contentCtorArg
+        internal set
 
-        fun newMultiple(role: Role, contents: List<SamplingMessageContent>): SamplingMessage =
-            SamplingMessage(role, SamplingContent.Multiple(contents), null)
+    public open fun clone(): SamplingMessage = SamplingMessage(role, content, meta)
 
-        fun userText(text: String): SamplingMessage =
-            new(Role.User, SamplingMessageContent.text(text))
+    public companion object {
+        public operator fun invoke(
+            role: Role,
+            content: SamplingContent<SamplingMessageContent>,
+            meta: Meta?,
+        ): SamplingMessage = SamplingMessage(
+            role = role,
+            contentCtorArg = content,
+            meta = meta,
+        )
 
-        fun assistantText(text: String): SamplingMessage =
-            new(Role.Assistant, SamplingMessageContent.text(text))
+        public fun new(role: Role, content: Any): SamplingMessage = SamplingMessage(role = role, content = SamplingContent.Single(content.into()), meta = null)
 
-        fun userToolResult(toolUseId: String, content: List<Content>): SamplingMessage =
-            new(Role.User, SamplingMessageContent.toolResult(toolUseId, content))
+        public fun newMultiple(role: Role, contents: List<SamplingMessageContent>): SamplingMessage = SamplingMessage(role = role, content = SamplingContent.Multiple(contents), meta = null)
 
-        fun assistantToolUse(id: String, name: String, input: JsonObject): SamplingMessage =
-            new(Role.Assistant, SamplingMessageContent.toolUse(id, name, input))
+        public fun userText(text: Any): SamplingMessage = SamplingMessage.new(Role.User, SamplingMessageContent.Text(text))
+
+        public fun assistantText(text: Any): SamplingMessage = SamplingMessage.new(Role.Assistant, SamplingMessageContent.Text(text))
+
+        public fun userToolResult(toolUseId: Any, content: List<Content>): SamplingMessage = SamplingMessage.new(Role.User, SamplingMessageContent.ToolResult(toolUseId, content))
+
+        public fun assistantToolUse(id: Any, name: Any, input: JsonObject): SamplingMessage = SamplingMessage.new(Role.Assistant, SamplingMessageContent.ToolUse(id, name, input))
     }
 }
 
 /**
- * Content types for sampling messages.
+ * Content types for sampling messages (SEP-1577).
  */
-@Serializable
-sealed class SamplingMessageContent {
-    @Serializable
-    data class Text(
-        val text: RawTextContent,
-    ) : SamplingMessageContent()
+public sealed class SamplingMessageContent {
+    public data class Text(public var value: RawTextContent) : SamplingMessageContent()
+    public data class Image(public var value: RawImageContent) : SamplingMessageContent()
+    public data class Audio(public var value: RawAudioContent) : SamplingMessageContent()
+    /**
+     * Assistant only
+     */
+    public data class ToolUse(public var value: ToolUseContent) : SamplingMessageContent()
+    /**
+     * User only
+     */
+    public data class ToolResult(public var value: ToolResultContent) : SamplingMessageContent()
 
-    @Serializable
-    data class Image(
-        val image: RawImageContent,
-    ) : SamplingMessageContent()
-
-    @Serializable
-    data class Audio(
-        val audio: RawAudioContent,
-    ) : SamplingMessageContent()
+    public fun rustEquals(other: SamplingMessageContent): Boolean = this == other
 
     /**
-     * Assistant only.
+     * Get the text content if this is a Text variant
      */
-    @Serializable
-    data class ToolUse(
-        val toolUse: ToolUseContent,
-    ) : SamplingMessageContent()
+    public open fun asText(): RawTextContent? =
+        when (this) {
+            is SamplingMessageContent.Text -> {
+                val (text) = this as SamplingMessageContent.Text
+                text
+            }
+            else -> null
+        }
 
     /**
-     * User only.
+     * Get the tool use content if this is a ToolUse variant
      */
-    @Serializable
-    data class ToolResult(
-        val toolResult: ToolResultContent,
-    ) : SamplingMessageContent()
-
-    fun asText(): RawTextContent? =
+    public open fun asToolUse(): ToolUseContent? =
         when (this) {
-            is Text -> text
+            is SamplingMessageContent.ToolUse -> {
+                val (toolUse) = this as SamplingMessageContent.ToolUse
+                toolUse
+            }
             else -> null
         }
 
-    fun asToolUse(): ToolUseContent? =
+    /**
+     * Get the tool result content if this is a ToolResult variant
+     */
+    public open fun asToolResult(): ToolResultContent? =
         when (this) {
-            is ToolUse -> toolUse
+            is SamplingMessageContent.ToolResult -> {
+                val (toolResult) = this as SamplingMessageContent.ToolResult
+                toolResult
+            }
             else -> null
         }
 
-    fun asToolResult(): ToolResultContent? =
-        when (this) {
-            is ToolResult -> toolResult
-            else -> null
-        }
+    public companion object {
+        /**
+         * Create a text content
+         */
+        public fun text(text: Any): SamplingMessageContent = SamplingMessageContent.Text(RawTextContent(text = text.into(), meta = null))
 
-    companion object {
-        fun text(text: String): SamplingMessageContent =
-            Text(RawTextContent(text = text, meta = null))
+        public fun toolUse(id: Any, name: Any, input: JsonObject): SamplingMessageContent = SamplingMessageContent.ToolUse(ToolUseContent.new(id, name, input))
 
-        fun toolUse(id: String, name: String, input: JsonObject): SamplingMessageContent =
-            ToolUse(ToolUseContent.new(id, name, input))
+        public fun toolResult(toolUseId: Any, content: List<Content>): SamplingMessageContent = SamplingMessageContent.ToolResult(ToolResultContent.new(toolUseId, content))
 
-        fun toolResult(toolUseId: String, content: List<Content>): SamplingMessageContent =
-            ToolResult(ToolResultContent.new(toolUseId, content))
+        // Conversion from RawTextContent to SamplingMessageContent
+        public fun from(text: RawTextContent): SamplingMessageContent = SamplingMessageContent.Text(text)
 
-        fun from(text: RawTextContent): SamplingMessageContent =
-            Text(text)
+        // Conversion from String to SamplingMessageContent (as text)
+        public fun from(text: String): SamplingMessageContent = SamplingMessageContent.Text(text)
 
-        fun from(text: String): SamplingMessageContent =
-            text(text)
+        public fun fromString(text: String): SamplingMessageContent = SamplingMessageContent.Text(text)
 
-        fun fromContent(content: Content): Result<SamplingMessageContent> =
-            when (val raw = content.raw) {
-                is RawContent.Text -> Result.success(Text(raw.value))
-                is RawContent.Image -> Result.success(Image(raw.value))
-                is RawContent.Audio -> Result.success(Audio(raw.value))
-                is RawContent.Resource ->
-                    Result.failure(
-                        IllegalArgumentException("Resource content is not supported in sampling messages"),
-                    )
-                is RawContent.ResourceLink ->
-                    Result.failure(
-                        IllegalArgumentException("ResourceLink content is not supported in sampling messages"),
-                    )
+        // Backward compatibility: Convert Content to SamplingMessageContent
+        // Note: Resource and ResourceLink variants are not supported in sampling messages
+        public fun tryFrom(content: Content): Result<SamplingMessageContent, String> =
+            when (val matchVal = content.raw) {
+                is RawContent.Text -> {
+                    val (text) = matchVal
+                    Result.Ok<SamplingMessageContent, String>(SamplingMessageContent.Text(text))
+                }
+                is RawContent.Image -> {
+                    val (image) = matchVal
+                    Result.Ok<SamplingMessageContent, String>(SamplingMessageContent.Image(image))
+                }
+                is RawContent.Audio -> {
+                    val (audio) = matchVal
+                    Result.Ok<SamplingMessageContent, String>(SamplingMessageContent.Audio(audio))
+                }
+                is RawContent.Resource -> {
+                    Result.Err<SamplingMessageContent, String>("Resource content is not supported in sampling messages")
+                }
+                is RawContent.ResourceLink -> {
+                    Result.Err<SamplingMessageContent, String>("ResourceLink content is not supported in sampling messages")
+                }
             }
     }
+}
+
+// Backward compatibility: Convert Content to SamplingContent<SamplingMessageContent>
+public fun tryFromSamplingContentSamplingMessageContent(content: Content): Result<SamplingContent<SamplingMessageContent>, String> {
+    return Result.Ok<SamplingContent<SamplingMessageContent>, String>(SamplingContent.Single(when (val tryResult = content.tryInto()) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<SamplingContent<SamplingMessageContent>, String>(tryResult.errValue()) }))
 }
 
 /**
  * Specifies how much context should be included in sampling requests.
+ *
+ * This allows clients to control what additional context information
+ * should be provided to the LLM when processing sampling requests.
  */
-@Serializable
-enum class ContextInclusion {
+public sealed class ContextInclusion {
     /**
-     * Include context from all connected MCP servers.
+     * Include context from all connected MCP servers
      */
-    @SerialName("allServers")
-    AllServers,
+    public data object AllServers : ContextInclusion()
+    /**
+     * Include no additional context
+     */
+    public data object None : ContextInclusion()
+    /**
+     * Include context only from the requesting server
+     */
+    public data object ThisServer : ContextInclusion()
 
-    /**
-     * Include no additional context.
-     */
-    @SerialName("none")
-    None,
+    public fun rustEquals(other: ContextInclusion): Boolean = this == other
 
-    /**
-     * Include context only from the requesting server.
-     */
-    @SerialName("thisServer")
-    ThisServer,
+    private fun kmDiscriminant(): Int =
+        when (this) {
+        AllServers -> 0
+        None -> 1
+        ThisServer -> 2
+        }
+
+    public fun toByte(): Byte = kmDiscriminant().toByte()
+
+    public fun toUByte(): UByte = kmDiscriminant().toUByte()
+
+    public fun toShort(): Short = kmDiscriminant().toShort()
+
+    public fun toUShort(): UShort = kmDiscriminant().toUShort()
+
+    public fun toInt(): Int = kmDiscriminant()
+
+    public fun toUInt(): UInt = kmDiscriminant().toUInt()
+
+    public fun toLong(): Long = kmDiscriminant().toLong()
+
+    public fun toULong(): ULong = kmDiscriminant().toULong()
 }
 
 /**
  * Parameters for creating a message through LLM sampling.
+ *
+ * This structure contains all the necessary information for a client to
+ * generate an LLM response, including conversation history, model preferences,
+ * and generation parameters.
+ *
+ * This implements `TaskAugmentedRequestParamsMeta` as sampling requests can be
+ * long-running and may benefit from task-based execution.
  */
-@Serializable
-data class CreateMessageRequestParams(
+public open class CreateMessageRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
+    public var meta: Meta?,
     /**
-     * Task metadata for async task management.
+     * Task metadata for async task management (SEP-1319)
      */
-    @SerialName("task")
-    var taskValue: JsonObject? = null,
+    public var task: JsonObject?,
     /**
-     * The conversation history and current messages.
+     * The conversation history and current messages
      */
-    val messages: List<SamplingMessage>,
+    public var messages: List<SamplingMessage>,
     /**
-     * Preferences for model selection and behavior.
+     * Preferences for model selection and behavior
      */
-    @SerialName("modelPreferences")
-    val modelPreferences: ModelPreferences? = null,
+    public var modelPreferences: ModelPreferences?,
     /**
-     * System prompt to guide the model's behavior.
+     * System prompt to guide the model's behavior
      */
-    @SerialName("systemPrompt")
-    val systemPrompt: String? = null,
+    public var systemPrompt: String?,
     /**
-     * How much context to include from MCP servers.
+     * How much context to include from MCP servers
      */
-    @SerialName("includeContext")
-    val includeContext: ContextInclusion? = null,
+    public var includeContext: ContextInclusion?,
     /**
-     * Temperature for controlling randomness.
+     * Temperature for controlling randomness (0.0 to 1.0)
      */
-    val temperature: Float? = null,
+    public var temperature: Float?,
     /**
-     * Maximum number of tokens to generate.
+     * Maximum number of tokens to generate
      */
-    @SerialName("maxTokens")
-    val maxTokens: UInt,
+    public var maxTokens: UInt,
     /**
-     * Sequences that should stop generation.
+     * Sequences that should stop generation
      */
-    @SerialName("stopSequences")
-    val stopSequences: List<String>? = null,
+    public var stopSequences: List<String>?,
     /**
-     * Additional metadata for the request.
+     * Additional metadata for the request
      */
-    val metadata: JsonElement? = null,
+    public var metadata: Value?,
     /**
-     * Tools available for the model to call.
+     * Tools available for the model to call (SEP-1577)
      */
-    val tools: List<Tool>? = null,
+    public var tools: List<Tool>?,
     /**
-     * Tool selection behavior.
+     * Tool selection behavior (SEP-1577)
      */
-    @SerialName("toolChoice")
-    val toolChoice: ToolChoice? = null,
-) : TaskAugmentedRequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public var toolChoice: ToolChoice?,
+) : RequestParamsMeta, TaskAugmentedRequestParamsMeta {
+    public open fun clone(): CreateMessageRequestParams = CreateMessageRequestParams(meta, task, messages, modelPreferences, systemPrompt, includeContext, temperature, maxTokens, stopSequences, metadata, tools, toolChoice)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
 
-    override fun task(): JsonObject? =
-        taskValue
+    public override fun metaMut(): Meta? = this.meta
 
-    override fun replaceTask(task: JsonObject?) {
-        this.taskValue = task
-    }
+    public override fun task(): JsonObject? = this.task
+
+    public override fun taskMut(): JsonObject? = this.task
 
     /**
-     * Validate the sampling request parameters per protocol requirements.
+     * Validate the sampling request parameters per SEP-1577 spec requirements.
+     *
+     * Checks:
+     * - ToolUse content is only allowed in assistant messages
+     * - ToolResult content is only allowed in user messages
+     * - Messages with tool result content MUST NOT contain other content types
+     * - Every assistant ToolUse must be balanced with a corresponding user ToolResult
      */
-    fun validate(): Result<Unit> {
-        for (message in messages) {
-            for (content in message.content.iter()) {
+    public open fun validate(): Result<Unit, String> {
+        for (msg in this.messages) {
+            for (content in msg.content.iter()) {
+                // ToolUse only in assistant messages, ToolResult only in user messages
                 when {
-                    content is SamplingMessageContent.ToolUse && message.role != Role.Assistant ->
-                        return Result.failure(IllegalArgumentException("ToolUse content is only allowed in assistant messages"))
-                    content is SamplingMessageContent.ToolResult && message.role != Role.User ->
-                        return Result.failure(IllegalArgumentException("ToolResult content is only allowed in user messages"))
+                    content is SamplingMessageContent.ToolUse && msg.role != Role.Assistant -> {
+                        return Result.Err<Unit, String>("ToolUse content is only allowed in assistant messages".into())
+                    }
+                    content is SamplingMessageContent.ToolResult && msg.role != Role.User -> {
+                        return Result.Err<Unit, String>("ToolResult content is only allowed in user messages".into())
+                    }
+                    else -> {}
                 }
             }
-
-            val contents = message.content.iter()
-            val hasToolResult = contents.any { it is SamplingMessageContent.ToolResult }
-            if (hasToolResult && contents.any { it !is SamplingMessageContent.ToolResult }) {
-                return Result.failure(
-                    IllegalArgumentException(
-                        "SamplingMessage with tool result content MUST NOT contain other content types",
-                    ),
-                )
+            // Tool result messages MUST NOT contain other content types
+            val contents: Vec = msg.content.iter().collect()
+            val hasToolResult =
+                contents.iter().any({ c -> when (c) {
+                    is SamplingMessageContent.ToolResult -> true
+                    else -> false
+                } })
+            if (hasToolResult &&
+                contents.iter().any({ c -> !when (c) {
+                    is SamplingMessageContent.ToolResult -> true
+                    else -> false
+                } })) {
+                return Result.Err<Unit, String>("SamplingMessage with tool result content MUST NOT contain other content types".into())
             }
         }
-        return validateToolUseResultBalance()
+        // Every assistant ToolUse must be balanced with a user ToolResult
+        when (val tryResult = this.validateToolUseResultBalance()) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<Unit, String>(tryResult.errValue()) }
+        return Result.Ok<Unit, String>(Unit)
     }
 
-    private fun validateToolUseResultBalance(): Result<Unit> {
-        val pendingToolUseIds = mutableListOf<String>()
-        for (message in messages) {
-            if (message.role == Role.Assistant) {
-                for (content in message.content.iter()) {
+    public open fun validateToolUseResultBalance(): Result<Unit, String> {
+        val pendingToolUseIds: List<String> = mutableListOf()
+        for (msg in this.messages) {
+            if (msg.role == Role.Assistant) {
+                for (content in msg.content.iter()) {
                     if (content is SamplingMessageContent.ToolUse) {
-                        pendingToolUseIds += content.toolUse.id
+                        val (tu) = content
+                        pendingToolUseIds.add(tu.id.clone())
                     }
                 }
-            } else if (message.role == Role.User) {
-                for (content in message.content.iter()) {
-                    if (content is SamplingMessageContent.ToolResult) {
-                        if (content.toolResult.toolUseId !in pendingToolUseIds) {
-                            return Result.failure(
-                                IllegalArgumentException(
-                                    "ToolResult with toolUseId '${content.toolResult.toolUseId}' has no matching ToolUse",
-                                ),
-                            )
+            } else if (msg.role == Role.User) {
+                for (content1 in msg.content.iter()) {
+                    if (content1 is SamplingMessageContent.ToolResult) {
+                        val (tr) = content1
+                        if (!pendingToolUseIds.contains(tr.toolUseId)) {
+                            return Result.Err<Unit, String>("ToolResult with toolUseId '${tr.toolUseId}' has no matching ToolUse")
                         }
-                        pendingToolUseIds.removeAll { it == content.toolResult.toolUseId }
+                        pendingToolUseIds.retain({ id -> id != tr.toolUseId })
                     }
                 }
             }
         }
-        if (pendingToolUseIds.isNotEmpty()) {
-            return Result.failure(
-                IllegalArgumentException("ToolUse with id(s) $pendingToolUseIds not balanced with ToolResult"),
-            )
+        if (!pendingToolUseIds.isEmpty()) {
+            return Result.Err<Unit, String>("ToolUse with id(s) $pendingToolUseIds not balanced with ToolResult")
         }
-        return Result.success(Unit)
+        return Result.Ok<Unit, String>(Unit)
     }
+
+    public companion object
 }
 
-@Deprecated("Use CreateMessageRequestParams instead")
-typealias CreateMessageRequestParam = CreateMessageRequestParams
+/**
+ * Deprecated: Use [CreateMessageRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias CreateMessageRequestParam = CreateMessageRequestParams
 
 /**
  * Preferences for model selection and behavior in sampling requests.
+ *
+ * This allows servers to express their preferences for which model to use
+ * and how to balance different priorities when the client has multiple
+ * model options available.
  */
-@Serializable
-data class ModelPreferences(
+public open class ModelPreferences(
     /**
-     * Specific model names or families to prefer.
+     * Specific model names or families to prefer (e.g., "claude", "gpt")
      */
-    val hints: List<ModelHint>? = null,
+    public var hints: List<ModelHint>?,
     /**
-     * Priority for cost optimization.
+     * Priority for cost optimization (0.0 to 1.0, higher = prefer cheaper models)
      */
-    @SerialName("costPriority")
-    val costPriority: Float? = null,
+    public var costPriority: Float?,
     /**
-     * Priority for speed or latency.
+     * Priority for speed/latency (0.0 to 1.0, higher = prefer faster models)
      */
-    @SerialName("speedPriority")
-    val speedPriority: Float? = null,
+    public var speedPriority: Float?,
     /**
-     * Priority for intelligence or capability.
+     * Priority for intelligence/capability (0.0 to 1.0, higher = prefer more capable models)
      */
-    @SerialName("intelligencePriority")
-    val intelligencePriority: Float? = null,
-)
+    public var intelligencePriority: Float?,
+) {
+    public open fun clone(): ModelPreferences = ModelPreferences(hints, costPriority, speedPriority, intelligencePriority)
+
+    public companion object
+}
 
 /**
  * A hint suggesting a preferred model name or family.
+ *
+ * Model hints are advisory suggestions that help clients choose appropriate
+ * models. They can be specific model names or general families like "claude" or "gpt".
  */
-@Serializable
-data class ModelHint(
+public open class ModelHint(
     /**
-     * The suggested model name or family identifier.
+     * The suggested model name or family identifier
      */
-    val name: String? = null,
-)
+    public var name: String?,
+) {
+    public open fun clone(): ModelHint = ModelHint(name)
+
+    public companion object
+}
+
+// =============================================================================
+// COMPLETION AND AUTOCOMPLETE
+// =============================================================================
 
 /**
  * Context for completion requests providing previously resolved arguments.
+ *
+ * This enables context-aware completion where subsequent argument completions
+ * can take into account the values of previously resolved arguments.
  */
-@Serializable
-data class CompletionContext(
+public open class CompletionContext(
     /**
-     * Previously resolved argument values that can inform completion suggestions.
+     * Previously resolved argument values that can inform completion suggestions
      */
-    val arguments: Map<String, String>? = null,
+    public var arguments: MutableMap<String, String>?,
 ) {
-    /**
-     * Get a specific argument value by name.
-     */
-    fun getArgument(name: String): String? =
-        arguments?.get(name)
+    public open fun clone(): CompletionContext = CompletionContext(arguments)
 
     /**
-     * Check if the context has any arguments.
+     * Get a specific argument value by name
      */
-    fun hasArguments(): Boolean =
-        arguments?.isNotEmpty() ?: false
+    public open fun getArgument(name: String): String? {
+        return ((this.arguments ?: return null)).get(name)
+    }
 
     /**
-     * Get all argument names.
+     * Check if the context has any arguments
      */
-    fun argumentNames(): Set<String> =
-        arguments?.keys.orEmpty()
+    public open fun hasArguments(): Boolean = this.arguments.isSomeAnd({ args -> !args.isEmpty() })
 
-    companion object {
+    /**
+     * Get all argument names
+     */
+    public open fun argumentNames(): Any = ArrayDeque((ArrayDeque(listOfNotNull(this.arguments)).flatMap({ args -> args.keys() })).map({ k -> k }))
+
+    public companion object {
         /**
-         * Create a new empty completion context.
+         * Create a new empty completion context
          */
-        fun new(): CompletionContext =
-            CompletionContext()
+        public fun new(): CompletionContext = CompletionContext.default()
 
         /**
-         * Create a completion context with the given arguments.
+         * Create a completion context with the given arguments
          */
-        fun withArguments(arguments: Map<String, String>): CompletionContext =
-            CompletionContext(arguments)
+        public fun withArguments(arguments: MutableMap<String, String>): CompletionContext = CompletionContext(arguments = arguments)
     }
 }
 
-@Serializable
-data class CompleteRequestParams(
+public open class CompleteRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    @SerialName("ref")
-    val reference: Reference,
-    val argument: ArgumentInfo,
+    public var meta: Meta?,
+    public var ref: Reference,
+    public var argument: ArgumentInfo,
     /**
-     * Optional context containing previously resolved argument values.
+     * Optional context containing previously resolved argument values
      */
-    val context: CompletionContext? = null,
+    public var context: CompletionContext?,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): CompleteRequestParams = CompleteRequestParams(meta, ref, argument, context)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
 }
 
-@Deprecated("Use CompleteRequestParams instead")
-typealias CompleteRequestParam = CompleteRequestParams
+/**
+ * Deprecated: Use [CompleteRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias CompleteRequestParam = CompleteRequestParams
 
-data object CompleteRequestMethod : ConstString {
-    override val value: String = "completion/complete"
-}
+public typealias CompleteRequest = Request<CompleteRequestMethod, CompleteRequestParams>
 
-@Serializable
-data class CompleteRequest(
-    val method: String = CompleteRequestMethod.value,
-    val params: CompleteRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: CompleteRequestParams): CompleteRequest =
-            CompleteRequest(params = params)
-    }
-}
-
-@Serializable
-data class CompletionInfo(
-    val values: List<String> = emptyList(),
-    val total: UInt? = null,
-    @SerialName("hasMore")
-    val hasMore: Boolean? = null,
+public open class CompletionInfo(
+    public var values: List<String>,
+    public var total: UInt?,
+    public var hasMore: Boolean?,
 ) {
-    /**
-     * Check if this completion response indicates more results are available.
-     */
-    fun hasMoreResults(): Boolean =
-        hasMore ?: false
+    public open fun clone(): CompletionInfo = CompletionInfo(values, total, hasMore)
 
     /**
-     * Get the total number of available completions, if known.
+     * Check if this completion response indicates more results are available
      */
-    fun totalAvailable(): UInt? =
-        total
+    public open fun hasMoreResults(): Boolean = (this.hasMore ?: false)
 
     /**
-     * Validate that the completion info complies with the MCP specification.
+     * Get the total number of available completions, if known
      */
-    fun validate(): Result<Unit> =
-        if (values.size > MAX_VALUES) {
-            Result.failure(IllegalArgumentException("Too many completion values: ${values.size} (max: $MAX_VALUES)"))
-        } else {
-            Result.success(Unit)
+    public open fun totalAvailable(): UInt? = this.total
+
+    /**
+     * Validate that the completion info complies with MCP specification
+     */
+    public open fun validate(): Result<Unit, String> {
+        if (this.values.size > CompletionInfo.MAX_VALUES) {
+            return Result.Err<Unit, String>("Too many completion values: ${this.values.size} (max: ${CompletionInfo.MAX_VALUES})")
+        }
+        return Result.Ok<Unit, String>(Unit)
+    }
+
+    public companion object {
+        /**
+         * Maximum number of completion values allowed per response according to MCP specification
+         */
+        public val MAX_VALUES: Int = 100
+
+        /**
+         * Create a new CompletionInfo with validation for maximum values
+         */
+        public fun new(values: List<String>): Result<CompletionInfo, String> {
+            if (values.size > CompletionInfo.MAX_VALUES) {
+                return Result.Err<CompletionInfo, String>("Too many completion values: ${values.size} (max: ${CompletionInfo.MAX_VALUES})")
+            }
+            return Result.Ok<CompletionInfo, String>(CompletionInfo(values = values, total = null, hasMore = null))
         }
 
-    companion object {
         /**
-         * Maximum number of completion values allowed per response.
+         * Create CompletionInfo with all values and no pagination
          */
-        const val MAX_VALUES: Int = 100
+        public fun withAllValues(values: List<String>): Result<CompletionInfo, String> {
+            val completion = when (val tryResult = CompletionInfo.new(values)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CompletionInfo, String>(tryResult.errValue()) }
+            return Result.Ok<CompletionInfo, String>(completion.copy(total = completion.values.size.toUInt(), hasMore = false))
+        }
 
         /**
-         * Create a new completion info with validation for maximum values.
+         * Create CompletionInfo with pagination information
          */
-        fun new(values: List<String>): Result<CompletionInfo> =
-            if (values.size > MAX_VALUES) {
-                Result.failure(IllegalArgumentException("Too many completion values: ${values.size} (max: $MAX_VALUES)"))
-            } else {
-                Result.success(CompletionInfo(values = values))
-            }
-
-        /**
-         * Create completion info with all values and no pagination.
-         */
-        fun withAllValues(values: List<String>): Result<CompletionInfo> =
-            new(values).map { completion ->
-                completion.copy(total = completion.values.size.toUInt(), hasMore = false)
-            }
-
-        /**
-         * Create completion info with pagination information.
-         */
-        fun withPagination(values: List<String>, total: UInt?, hasMore: Boolean): Result<CompletionInfo> =
-            new(values).map { completion ->
-                completion.copy(total = total, hasMore = hasMore)
-            }
+        public fun withPagination(values: List<String>, total: UInt?, hasMore: Boolean): Result<CompletionInfo, String> {
+            val completion = when (val tryResult = CompletionInfo.new(values)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CompletionInfo, String>(tryResult.errValue()) }
+            return Result.Ok<CompletionInfo, String>(completion.copy(total = total, hasMore = hasMore))
+        }
     }
 }
 
-@Serializable
-data class CompleteResult(
-    val completion: CompletionInfo = CompletionInfo(),
-)
+public open class CompleteResult(
+    public var completion: CompletionInfo,
+) {
+    public open fun clone(): CompleteResult = CompleteResult(completion)
 
-@Serializable
-sealed class Reference {
-    @Serializable
-    data class Resource(
-        val value: ResourceReference,
-    ) : Reference()
+    public companion object
+}
 
-    @Serializable
-    data class Prompt(
-        val value: PromptReference,
-    ) : Reference()
+public sealed class Reference {
+    public data class Resource(public var value: ResourceReference) : Reference()
+    public data class Prompt(public var value: PromptReference) : Reference()
+
+    public fun rustEquals(other: Reference): Boolean = this == other
 
     /**
-     * Get the reference type as a string.
+     * Get the reference type as a string
      */
-    fun referenceType(): String =
+    public open fun referenceType(): String =
         when (this) {
             is Prompt -> "ref/prompt"
             is Resource -> "ref/resource"
         }
 
     /**
-     * Extract prompt name if this is a prompt reference.
+     * Extract prompt name if this is a prompt reference
      */
-    fun asPromptName(): String? =
+    public open fun asPromptName(): String? =
         when (this) {
-            is Prompt -> value.name
+            is Prompt -> {
+                val (promptRef) = this as Prompt
+                promptRef.name
+            }
             else -> null
         }
 
     /**
-     * Extract resource URI if this is a resource reference.
+     * Extract resource URI if this is a resource reference
      */
-    fun asResourceUri(): String? =
+    public open fun asResourceUri(): String? =
         when (this) {
-            is Resource -> value.uri
+            is Resource -> {
+                val (resourceRef) = this as Resource
+                resourceRef.uri
+            }
             else -> null
         }
 
-    companion object {
+    public companion object {
         /**
-         * Create a prompt reference.
+         * Create a prompt reference
          */
-        fun forPrompt(name: String): Reference =
-            Prompt(PromptReference(name = name, title = null))
+        public fun forPrompt(name: Any): Reference {
+            // Not accepting `title` currently as it'll break the API
+            // Until further decision, keep it `None`, modify later
+            // if required, add `title` to the API
+            return Reference.Prompt(PromptReference(name = name.into(), title = null))
+        }
 
         /**
-         * Create a resource reference.
+         * Create a resource reference
          */
-        fun forResource(uri: String): Reference =
-            Resource(ResourceReference(uri))
+        public fun forResource(uri: Any): Reference = Reference.Resource(ResourceReference(uri = uri.into()))
     }
 }
 
-@Serializable
-data class ResourceReference(
-    val uri: String,
-)
+public open class ResourceReference(
+    public var uri: String,
+) {
+    public open fun clone(): ResourceReference = ResourceReference(uri)
 
-@Serializable
-data class PromptReference(
-    val name: String,
-    val title: String? = null,
-)
-
-@Serializable
-data class ArgumentInfo(
-    val name: String,
-    val value: String,
-)
-
-@Serializable
-data class Root(
-    val uri: String,
-    val name: String? = null,
-)
-
-data object ListRootsRequestMethod : ConstString {
-    override val value: String = "roots/list"
+    public companion object
 }
 
-typealias ListRootsRequest = RequestNoParam
+public open class PromptReference(
+    public var name: String,
+    public var title: String?,
+) {
+    public open fun clone(): PromptReference = PromptReference(name, title)
 
-@Serializable
-data class ListRootsResult(
-    val roots: List<Root> = emptyList(),
-)
-
-data object RootsListChangedNotificationMethod : ConstString {
-    override val value: String = "notifications/roots/list_changed"
+    public companion object
 }
 
-typealias RootsListChangedNotification = NotificationNoParam
+public open class CompleteRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): CompleteRequestMethod = CompleteRequestMethod()
 
-data object ElicitationCreateRequestMethod : ConstString {
-    override val value: String = "elicitation/create"
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "completion/complete".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "completion/complete"
+
+        public fun <D> deserialize(deserializer: D): Result<CompleteRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CompleteRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "completion/complete") {
+                Result.Ok<CompleteRequestMethod, Error>(CompleteRequestMethod())
+            } else {
+                Result.Err<CompleteRequestMethod, Error>(Error.custom("expect const string value \"completion/complete\""))
+            }
+        }
+
+        public fun schemaName(): String = "CompleteRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("completion/complete"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
-data object ElicitationResponseNotificationMethod : ConstString {
-    override val value: String = "notifications/elicitation/response"
+public open class ArgumentInfo(
+    public var name: String,
+    public var value: String,
+) {
+    public open fun clone(): ArgumentInfo = ArgumentInfo(name, value)
+
+    public companion object
 }
 
-data object ElicitationCompletionNotificationMethod : ConstString {
-    override val value: String = "notifications/elicitation/complete"
+// =============================================================================
+// ROOTS AND WORKSPACE MANAGEMENT
+// =============================================================================
+public open class Root(
+    public var uri: String,
+    public var name: String?,
+) {
+    public open fun clone(): Root = Root(uri, name)
+
+    public companion object
+}
+
+public open class ListRootsRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListRootsRequestMethod = ListRootsRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "roots/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "roots/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListRootsRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListRootsRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "roots/list") {
+                Result.Ok<ListRootsRequestMethod, Error>(ListRootsRequestMethod())
+            } else {
+                Result.Err<ListRootsRequestMethod, Error>(Error.custom("expect const string value \"roots/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListRootsRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("roots/list"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public typealias ListRootsRequest = RequestNoParam<ListRootsRequestMethod>
+
+public open class ListRootsResult(
+    public var roots: List<Root>,
+) {
+    public open fun clone(): ListRootsResult = ListRootsResult(roots)
+
+    public companion object
+}
+
+public open class RootsListChangedNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): RootsListChangedNotificationMethod = RootsListChangedNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/roots/list_changed".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/roots/list_changed"
+
+        public fun <D> deserialize(deserializer: D): Result<RootsListChangedNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<RootsListChangedNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/roots/list_changed") {
+                Result.Ok<RootsListChangedNotificationMethod, Error>(RootsListChangedNotificationMethod())
+            } else {
+                Result.Err<RootsListChangedNotificationMethod, Error>(Error.custom("expect const string value \"notifications/roots/list_changed\""))
+            }
+        }
+
+        public fun schemaName(): String = "RootsListChangedNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/roots/list_changed"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public typealias RootsListChangedNotification = NotificationNoParam<RootsListChangedNotificationMethod>
+
+public open class ElicitationCreateRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ElicitationCreateRequestMethod = ElicitationCreateRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "elicitation/create".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "elicitation/create"
+
+        public fun <D> deserialize(deserializer: D): Result<ElicitationCreateRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ElicitationCreateRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "elicitation/create") {
+                Result.Ok<ElicitationCreateRequestMethod, Error>(ElicitationCreateRequestMethod())
+            } else {
+                Result.Err<ElicitationCreateRequestMethod, Error>(Error.custom("expect const string value \"elicitation/create\""))
+            }
+        }
+
+        public fun schemaName(): String = "ElicitationCreateRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("elicitation/create"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public open class ElicitationResponseNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ElicitationResponseNotificationMethod = ElicitationResponseNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/elicitation/response".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/elicitation/response"
+
+        public fun <D> deserialize(deserializer: D): Result<ElicitationResponseNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ElicitationResponseNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/elicitation/response") {
+                Result.Ok<ElicitationResponseNotificationMethod, Error>(ElicitationResponseNotificationMethod())
+            } else {
+                Result.Err<ElicitationResponseNotificationMethod, Error>(Error.custom("expect const string value \"notifications/elicitation/response\""))
+            }
+        }
+
+        public fun schemaName(): String = "ElicitationResponseNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/elicitation/response"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public open class ElicitationCompletionNotificationMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ElicitationCompletionNotificationMethod = ElicitationCompletionNotificationMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "notifications/elicitation/complete".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "notifications/elicitation/complete"
+
+        public fun <D> deserialize(deserializer: D): Result<ElicitationCompletionNotificationMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ElicitationCompletionNotificationMethod, Error>(tryResult.errValue()) }
+            return if (s == "notifications/elicitation/complete") {
+                Result.Ok<ElicitationCompletionNotificationMethod, Error>(ElicitationCompletionNotificationMethod())
+            } else {
+                Result.Err<ElicitationCompletionNotificationMethod, Error>(Error.custom("expect const string value \"notifications/elicitation/complete\""))
+            }
+        }
+
+        public fun schemaName(): String = "ElicitationCompletionNotificationMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("notifications/elicitation/complete"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
  * Represents the possible actions a user can take in response to an elicitation request.
+ *
+ * When a server requests user input through elicitation, the user can:
+ * - Accept: Provide the requested information and continue
+ * - Decline: Refuse to provide the information but continue the operation
+ * - Cancel: Stop the entire operation
  */
-@Serializable
-enum class ElicitationAction {
+public sealed class ElicitationAction {
     /**
-     * User accepts the request and provides the requested information.
+     * User accepts the request and provides the requested information
      */
-    @SerialName("accept")
-    Accept,
+    public data object Accept : ElicitationAction()
+    /**
+     * User declines to provide the information but allows the operation to continue
+     */
+    public data object Decline : ElicitationAction()
+    /**
+     * User cancels the entire operation
+     */
+    public data object Cancel : ElicitationAction()
 
-    /**
-     * User declines to provide the information but allows the operation to continue.
-     */
-    @SerialName("decline")
-    Decline,
+    public fun rustEquals(other: ElicitationAction): Boolean = this == other
 
-    /**
-     * User cancels the entire operation.
-     */
-    @SerialName("cancel")
-    Cancel,
+    private fun kmDiscriminant(): Int =
+        when (this) {
+        Accept -> 0
+        Decline -> 1
+        Cancel -> 2
+        }
+
+    public fun toByte(): Byte = kmDiscriminant().toByte()
+
+    public fun toUByte(): UByte = kmDiscriminant().toUByte()
+
+    public fun toShort(): Short = kmDiscriminant().toShort()
+
+    public fun toUShort(): UShort = kmDiscriminant().toUShort()
+
+    public fun toInt(): Int = kmDiscriminant()
+
+    public fun toUInt(): UInt = kmDiscriminant().toUInt()
+
+    public fun toLong(): Long = kmDiscriminant().toLong()
+
+    public fun toULong(): ULong = kmDiscriminant().toULong()
+}
+
+/**
+ * Helper enum for deserializing CreateElicitationRequestParam with backward compatibility.
+ * When mode is missing, it defaults to FormElicitationParam.
+ */
+public sealed class CreateElicitationRequestParamDeserializeHelper {
+    public data class FormElicitationParam(public var meta: Meta?, public var message: String, public var requestedSchema: ElicitationSchema) : CreateElicitationRequestParamDeserializeHelper()
+    public data class UrlElicitationParam(public var meta: Meta?, public var message: String, public var url: String, public var elicitationId: String) : CreateElicitationRequestParamDeserializeHelper()
+    public data class FormElicitationParamBackwardsCompat(public var meta: Meta?, public var message: String, public var requestedSchema: ElicitationSchema) : CreateElicitationRequestParamDeserializeHelper()
+
+    public fun rustEquals(other: CreateElicitationRequestParamDeserializeHelper): Boolean = this == other
 }
 
 /**
  * Parameters for creating an elicitation request to gather user input.
+ *
+ * This structure contains everything needed to request interactive input from a user:
+ * - A human-readable message explaining what information is needed
+ * - A type-safe schema defining the expected structure of the response
+ *
+ * # Example
+ * 1. Form-based elicitation request
+ * ```kotlin
+ * import rmcp.model.*
+ *
+ * val params = CreateElicitationRequestParams.FormElicitationParams(meta = null, message = "Please provide your email".toString(), requestedSchema = ElicitationSchema.builder().requiredEmail("email").build().unwrap())
+ * ```
+ * 2. URL-based elicitation request
+ * ```kotlin
+ * import rmcp.model.*
+ *
+ * val params = CreateElicitationRequestParams.UrlElicitationParams(meta = null, message = "Please provide your feedback at the following URL".toString(), url = "https://example.com/feedback".toString(), elicitationId = "unique-id-123".toString())
+ * ```
  */
-@Serializable(with = CreateElicitationRequestParamsSerializer::class)
-sealed class CreateElicitationRequestParams : RequestParamsMeta {
-    @Serializable
-    @SerialName("form")
-    data class FormElicitationParams(
-        /**
-         * Protocol-level metadata for this request.
-         */
-        @SerialName("_meta")
-        var metaValue: Meta? = null,
-        /**
-         * Human-readable message explaining what input is needed from the user.
-         */
-        val message: String,
-        /**
-         * Type-safe schema defining the expected structure and validation rules.
-         */
-        @SerialName("requestedSchema")
-        val requestedSchema: ElicitationSchema,
-    ) : CreateElicitationRequestParams() {
-        override fun meta(): Meta? =
-            metaValue
+public sealed class CreateElicitationRequestParams : RequestParamsMeta {
+    public data class FormElicitationParams(public var meta: Meta?, public var message: String, public var requestedSchema: ElicitationSchema) : CreateElicitationRequestParams()
+    public data class UrlElicitationParams(public var meta: Meta?, public var message: String, public var url: String, public var elicitationId: String) : CreateElicitationRequestParams()
 
-        override fun replaceMeta(meta: Meta?) {
-            metaValue = meta
+    public fun rustEquals(other: CreateElicitationRequestParams): Boolean = this == other
+
+    public override fun meta(): Meta? =
+        when (this) {
+            is CreateElicitationRequestParams.FormElicitationParams -> {
+                val meta = (this as CreateElicitationRequestParams.FormElicitationParams).meta
+                meta.asRef()
+            }
+            is CreateElicitationRequestParams.UrlElicitationParams -> {
+                val meta1 = (this as CreateElicitationRequestParams.UrlElicitationParams).meta
+                meta1.asRef()
+            }
         }
-    }
 
-    @Serializable
-    @SerialName("url")
-    data class UrlElicitationParams(
-        /**
-         * Protocol-level metadata for this request.
-         */
-        @SerialName("_meta")
-        var metaValue: Meta? = null,
-        /**
-         * Human-readable message explaining what input is needed from the user.
-         */
-        val message: String,
-        /**
-         * The URL where the user can provide the requested information.
-         */
-        val url: String,
-        /**
-         * The unique identifier for this elicitation request.
-         */
-        @SerialName("elicitationId")
-        val elicitationId: String,
-    ) : CreateElicitationRequestParams() {
-        override fun meta(): Meta? =
-            metaValue
-
-        override fun replaceMeta(meta: Meta?) {
-            metaValue = meta
+    public override fun metaMut(): Meta? =
+        when (this) {
+            is CreateElicitationRequestParams.FormElicitationParams -> {
+                val meta = (this as CreateElicitationRequestParams.FormElicitationParams).meta
+                meta
+            }
+            is CreateElicitationRequestParams.UrlElicitationParams -> {
+                val meta1 = (this as CreateElicitationRequestParams.UrlElicitationParams).meta
+                meta1
+            }
         }
-    }
-}
 
-object CreateElicitationRequestParamsSerializer : KSerializer<CreateElicitationRequestParams> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("CreateElicitationRequestParams")
-
-    override fun serialize(encoder: Encoder, value: CreateElicitationRequestParams) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("CreateElicitationRequestParams can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
+    public companion object {
+        public fun tryFrom(value: CreateElicitationRequestParamDeserializeHelper): Result<CreateElicitationRequestParams, Error> =
             when (value) {
-                is CreateElicitationRequestParams.FormElicitationParams -> {
-                    val formObj = json.encodeToJsonElement(CreateElicitationRequestParams.FormElicitationParams.serializer(), value).jsonObject
-                    val map =
-                        buildMap {
-                            put("mode", JsonPrimitive("form"))
-                            putAll(formObj)
-                        }
-                    JsonObject(map)
+                is CreateElicitationRequestParamDeserializeHelper.FormElicitationParam -> {
+                    val meta = value.meta
+                    val message = value.message
+                    val requestedSchema = value.requestedSchema
+                    Result.Ok<CreateElicitationRequestParams, Error>(CreateElicitationRequestParams.FormElicitationParams(meta = meta, message = message, requestedSchema = requestedSchema))
                 }
-                is CreateElicitationRequestParams.UrlElicitationParams -> {
-                    val urlObj = json.encodeToJsonElement(CreateElicitationRequestParams.UrlElicitationParams.serializer(), value).jsonObject
-                    val map =
-                        buildMap {
-                            put("mode", JsonPrimitive("url"))
-                            putAll(urlObj)
-                        }
-                    JsonObject(map)
+                is CreateElicitationRequestParamDeserializeHelper.FormElicitationParamBackwardsCompat -> {
+                    val meta1 = value.meta
+                    val message1 = value.message
+                    val requestedSchema1 = value.requestedSchema
+                    Result.Ok<CreateElicitationRequestParams, Error>(CreateElicitationRequestParams.FormElicitationParams(meta = meta1, message = message1, requestedSchema = requestedSchema1))
+                }
+                is CreateElicitationRequestParamDeserializeHelper.UrlElicitationParam -> {
+                    val meta2 = value.meta
+                    val message2 = value.message
+                    val url = value.url
+                    val elicitationId = value.elicitationId
+                    Result.Ok<CreateElicitationRequestParams, Error>(CreateElicitationRequestParams.UrlElicitationParams(meta = meta2, message = message2, url = url, elicitationId = elicitationId))
                 }
             }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): CreateElicitationRequestParams {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("CreateElicitationRequestParams can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val mode = obj["mode"]?.jsonPrimitive?.contentOrNull
-        val json = jsonDecoder.json
-        return if (mode == "url") {
-            json.decodeFromJsonElement(CreateElicitationRequestParams.UrlElicitationParams.serializer(), element)
-        } else {
-            json.decodeFromJsonElement(CreateElicitationRequestParams.FormElicitationParams.serializer(), element)
-        }
     }
 }
 
-@Deprecated("Use CreateElicitationRequestParams instead")
-typealias CreateElicitationRequestParam = CreateElicitationRequestParams
+/**
+ * Deprecated: Use [CreateElicitationRequestParams] instead (SEP-1319 compliance).
+ */
+public typealias CreateElicitationRequestParam = CreateElicitationRequestParams
 
 /**
  * The result returned by a client in response to an elicitation request.
+ *
+ * Contains the user's decision (accept/decline/cancel) and optionally their input data
+ * if they chose to accept the request.
  */
-@Serializable
-data class CreateElicitationResult(
+public open class CreateElicitationResult(
     /**
-     * The user's decision on how to handle the elicitation request.
+     * The user's decision on how to handle the elicitation request
      */
-    val action: ElicitationAction,
+    public var action: ElicitationAction,
     /**
      * The actual data provided by the user, if they accepted the request.
+     * Must conform to the JSON schema specified in the original request.
+     * Only present when action is Accept.
      */
-    val content: JsonElement? = null,
-)
-
-/**
- * Request type for creating an elicitation to gather user input.
- */
-@Serializable
-data class CreateElicitationRequest(
-    val method: String = ElicitationCreateRequestMethod.value,
-    val params: CreateElicitationRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: CreateElicitationRequestParams): CreateElicitationRequest =
-            CreateElicitationRequest(params = params)
-    }
-}
-
-/**
- * Notification parameters for a URL elicitation completion notification.
- */
-@Serializable
-data class ElicitationResponseNotificationParam(
-    @SerialName("elicitationId")
-    val elicitationId: String,
-)
-
-/**
- * Notification sent when a URL elicitation process is completed.
- */
-@Serializable
-data class ElicitationCompletionNotification(
-    val method: String = ElicitationResponseNotificationMethod.value,
-    val params: ElicitationResponseNotificationParam,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+    public var content: Value?,
 ) {
-    companion object {
-        fun new(params: ElicitationResponseNotificationParam): ElicitationCompletionNotification =
-            ElicitationCompletionNotification(params = params)
-    }
+    public open fun clone(): CreateElicitationResult = CreateElicitationResult(action, content)
+
+    public companion object
 }
+
+/**
+ * Request type for creating an elicitation to gather user input
+ */
+public typealias CreateElicitationRequest = Request<ElicitationCreateRequestMethod, CreateElicitationRequestParams>
+
+/**
+ * Notification parameters for an url elicitation completion notification.
+ */
+public open class ElicitationResponseNotificationParam(
+    public var elicitationId: String,
+) {
+    public open fun clone(): ElicitationResponseNotificationParam = ElicitationResponseNotificationParam(elicitationId)
+
+    public companion object
+}
+
+/**
+ * Notification sent when an url elicitation process is completed.
+ */
+public typealias ElicitationCompletionNotification = Notification<ElicitationCompletionNotificationMethod, ElicitationResponseNotificationParam>
+
+// =============================================================================
+// TOOL EXECUTION RESULTS
+// =============================================================================
 
 /**
  * The result of a tool call operation.
+ *
+ * Contains the content returned by the tool execution and an optional
+ * flag indicating whether the operation resulted in an error.
  */
-@Serializable
-data class CallToolResult(
+public open class CallToolResult(
     /**
-     * The content returned by the tool.
+     * The content returned by the tool (text, images, etc.)
      */
-    val content: List<Content> = emptyList(),
+    public var content: List<Content>,
     /**
-     * An optional JSON value that represents the structured result of the tool call.
+     * An optional JSON object that represents the structured result of the tool call
      */
-    @SerialName("structuredContent")
-    val structuredContent: JsonElement? = null,
+    public var structuredContent: Value?,
     /**
-     * Whether this result represents an error condition.
+     * Whether this result represents an error condition
      */
-    @SerialName("isError")
-    val isError: Boolean? = null,
+    public var isError: Boolean?,
     /**
-     * Optional protocol-level metadata for this result.
+     * Optional protocol-level metadata for this result
      */
-    @SerialName("_meta")
-    val meta: Meta? = null,
-) {
+    public var meta: Meta?,
+) : Deserialize {
+    public open fun clone(): CallToolResult = CallToolResult(content, structuredContent, isError, meta)
+
     /**
-     * Convert the structured content part of response into a certain type.
+     * Convert the `structuredContent` part of response into a certain type.
+     *
+     * # About json schema validation
+     * Since rust is a strong type language, we don't need to do json schema validation here.
+     *
+     * But if you do have to validate the response data, you can use [`jsonschema`](https://crates.io/crates/jsonschema) crate.
      */
-    inline fun <reified T> intoTyped(json: Json = modelJson): Result<T> {
-        structuredContent?.let { value ->
-            return runCatching { json.decodeFromJsonElement<T>(value) }
-        }
+    public open fun <T> intoTyped(): Result<T, Error> where T : DeserializeOwned {
         val rawText =
-            content
-                .firstOrNull()
-                ?.raw
-                ?.asText()
-                ?.text
+            run {
+                val matchVal = Pair(this.structuredContent, this.content.first())
+                when {
+                    matchVal.first != null -> {
+                        val value = matchVal.first
+                        return fromValue(value)
+                    }
+                    matchVal.first == null && matchVal.second != null -> {
+                        val contents = matchVal.second
+                        when (val matchVal1 = contents.asText()) {
+                            null -> {
+                                null
+                            }
+                            else -> {
+                                val text = matchVal1
+                                val text1 = text.text
+                                text1
+                            }
+                        }
+                    }
+                    else -> null
+                }
+            }
         if (rawText != null) {
-            return runCatching { json.decodeFromString<T>(rawText) }
+            val text2 = rawText
+            return fromStr(text2)
         }
-        return runCatching { json.decodeFromJsonElement<T>(JsonNull) }
+        return fromValue(Value.Null)
     }
 
-    companion object {
+    public companion object {
         /**
-         * Create a successful tool result with unstructured content.
+         * Create a successful tool result with unstructured content
          */
-        fun success(content: List<Content>): CallToolResult =
-            CallToolResult(content = content, structuredContent = null, isError = false, meta = null)
+        public fun success(content: List<Content>): CallToolResult = CallToolResult(content = content, structuredContent = null, isError = false, meta = null)
 
         /**
-         * Create an error tool result with unstructured content.
+         * Create an error tool result with unstructured content
          */
-        fun error(content: List<Content>): CallToolResult =
-            CallToolResult(content = content, structuredContent = null, isError = true, meta = null)
+        public fun error(content: List<Content>): CallToolResult = CallToolResult(content = content, structuredContent = null, isError = true, meta = null)
 
         /**
-         * Create a successful tool result with structured content.
+         * Create a successful tool result with structured content
+         *
+         * # Example
+         *
+         * ```rust,ignore
+         * use rmcp.model.CallToolResult;
+         * use serdeJson.json;
+         *
+         * let result = CallToolResult.structured(json({
+         *     "temperature": 22.5,
+         *     "humidity": 65,
+         *     "description": "Partly cloudy"
+         * }));
+         * ```
          */
-        fun structured(value: JsonElement): CallToolResult =
-            CallToolResult(
-                content = listOf(Content.text(value.toString())),
-                structuredContent = value,
-                isError = false,
-                meta = null,
+        public fun structured(value: Value): CallToolResult = CallToolResult(content = mutableListOf(Content.text(value.toString())), structuredContent = value, isError = false, meta = null)
+
+        /**
+         * Create an error tool result with structured content
+         *
+         * # Example
+         *
+         * ```rust,ignore
+         * use rmcp.model.CallToolResult;
+         * use serdeJson.json;
+         *
+         * let result = CallToolResult.structuredError(json({
+         *     "errorCode": "INVALID_INPUT",
+         *     "message": "Temperature value out of range",
+         *     "details": {
+         *         "min": -50,
+         *         "max": 50,
+         *         "provided": 100
+         *     }
+         * }));
+         * ```
+         */
+        public fun structuredError(value: Value): CallToolResult = CallToolResult(content = mutableListOf(Content.text(value.toString())), structuredContent = value, isError = true, meta = null)
+
+        // Custom deserialize implementation to validate mutual exclusivity
+        public fun <D> deserialize(deserializer: D): Result<CallToolResult, Error> where D : Deserializer {
+            open class CallToolResultHelper(
+                public var content: List<Content>?,
+                public var structuredContent: Value?,
+                public var isError: Boolean?,
+                /**
+                 * Accept `_meta` during deserialization
+                 */
+                public var meta: Meta?,
             )
-
-        /**
-         * Create an error tool result with structured content.
-         */
-        fun structuredError(value: JsonElement): CallToolResult =
-            CallToolResult(
-                content = listOf(Content.text(value.toString())),
-                structuredContent = value,
-                isError = true,
-                meta = null,
-            )
+            val helper = when (val tryResult = CallToolResultHelper.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CallToolResult, Error>(tryResult.errValue()) }
+            val result = CallToolResult(content = helper.content.unwrapOrDefault(), structuredContent = helper.structuredContent, isError = helper.isError, meta = helper.meta)
+            // Validate mutual exclusivity
+            if (result.content.isEmpty() && result.structuredContent == null) {
+                return Result.Err<CallToolResult, Error>(Error.custom("CallToolResult must have either content or structured_content"))
+            }
+            return Result.Ok<CallToolResult, Error>(result)
+        }
     }
 }
 
-data object ListToolsRequestMethod : ConstString {
-    override val value: String = "tools/list"
+public open class ListToolsRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListToolsRequestMethod = ListToolsRequestMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tools/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tools/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListToolsRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListToolsRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "tools/list") {
+                Result.Ok<ListToolsRequestMethod, Error>(ListToolsRequestMethod())
+            } else {
+                Result.Err<ListToolsRequestMethod, Error>(Error.custom("expect const string value \"tools/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListToolsRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tools/list"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
- * Request to list all available tools from a server.
+ * Request to list all available tools from a server
  */
-@Serializable
-data class ListToolsRequest(
-    val method: String = ListToolsRequestMethod.value,
-    val params: PaginatedRequestParams? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+public typealias ListToolsRequest = RequestOptionalParam<ListToolsRequestMethod, PaginatedRequestParams>
+
+public open class ListToolsResult(
+    public var meta: Meta?,
+    public var nextCursor: Cursor?,
+    public var tools: List<Tool>,
 ) {
-    companion object {
-        fun new(params: PaginatedRequestParams? = null): ListToolsRequest =
-            ListToolsRequest(params = params)
+    public open fun clone(): ListToolsResult = ListToolsResult(meta, nextCursor, tools)
+
+    public companion object {
+        public fun withAllItems(items: List<Tool>): ListToolsResult = ListToolsResult(meta = null, nextCursor = null, tools = items)
     }
 }
 
-@Serializable
-data class ListToolsResult(
-    @SerialName("_meta")
-    val meta: Meta? = null,
-    @SerialName("nextCursor")
-    val nextCursor: Cursor? = null,
-    val tools: List<Tool> = emptyList(),
-) {
-    companion object {
-        fun withAllItems(items: List<Tool>): ListToolsResult =
-            ListToolsResult(tools = items)
-    }
-}
+public open class CallToolRequestMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): CallToolRequestMethod = CallToolRequestMethod()
 
-data object CallToolRequestMethod : ConstString {
-    override val value: String = "tools/call"
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tools/call".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tools/call"
+
+        public fun <D> deserialize(deserializer: D): Result<CallToolRequestMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CallToolRequestMethod, Error>(tryResult.errValue()) }
+            return if (s == "tools/call") {
+                Result.Ok<CallToolRequestMethod, Error>(CallToolRequestMethod())
+            } else {
+                Result.Err<CallToolRequestMethod, Error>(Error.custom("expect const string value \"tools/call\""))
+            }
+        }
+
+        public fun schemaName(): String = "CallToolRequestMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tools/call"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
 /**
  * Parameters for calling a tool provided by an MCP server.
+ *
+ * Contains the tool name and optional arguments needed to execute
+ * the tool operation.
+ *
+ * This implements `TaskAugmentedRequestParamsMeta` as tool calls can be
+ * long-running and may benefit from task-based execution.
  */
-@Serializable
-data class CallToolRequestParams(
+public open class CallToolRequestParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
+    public var meta: Meta?,
     /**
-     * The name of the tool to call.
+     * The name of the tool to call
      */
-    val name: String,
+    public var name: String,
     /**
-     * Arguments to pass to the tool.
+     * Arguments to pass to the tool (must match the tool's input schema)
      */
-    val arguments: JsonObject? = null,
+    public var arguments: JsonObject?,
     /**
-     * Task metadata for async task management.
+     * Task metadata for async task management (SEP-1319)
      */
-    @SerialName("task")
-    var taskValue: JsonObject? = null,
-) : TaskAugmentedRequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public var task: JsonObject?,
+) : RequestParamsMeta, TaskAugmentedRequestParamsMeta {
+    public open fun clone(): CallToolRequestParams = CallToolRequestParams(meta, name, arguments, task)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
+    public override fun meta(): Meta? = this.meta
 
-    override fun task(): JsonObject? =
-        taskValue
+    public override fun metaMut(): Meta? = this.meta
 
-    override fun replaceTask(task: JsonObject?) {
-        this.taskValue = task
-    }
-}
+    public override fun task(): JsonObject? = this.task
 
-@Deprecated("Use CallToolRequestParams instead")
-typealias CallToolRequestParam = CallToolRequestParams
+    public override fun taskMut(): JsonObject? = this.task
 
-/**
- * Request to call a specific tool.
- */
-@Serializable
-data class CallToolRequest(
-    val method: String = CallToolRequestMethod.value,
-    val params: CallToolRequestParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: CallToolRequestParams): CallToolRequest =
-            CallToolRequest(params = params)
-    }
+    public companion object
 }
 
 /**
- * Result of sampling create-message.
+ * Deprecated: Use [CallToolRequestParams] instead (SEP-1319 compliance).
  */
-@Serializable
-data class CreateMessageResult(
+public typealias CallToolRequestParam = CallToolRequestParams
+
+/**
+ * Request to call a specific tool
+ */
+public typealias CallToolRequest = Request<CallToolRequestMethod, CallToolRequestParams>
+
+/**
+ * Result of sampling/createMessage (SEP-1577).
+ * The result of a sampling/createMessage request containing the generated response.
+ *
+ * This structure contains the generated message along with metadata about
+ * how the generation was performed and why it stopped.
+ */
+public open class CreateMessageResult(
     /**
-     * The identifier of the model that generated the response.
+     * The identifier of the model that generated the response
      */
-    val model: String,
+    public var model: String,
     /**
-     * The reason why generation stopped.
+     * The reason why generation stopped (e.g., "endTurn", "maxTokens")
      */
-    @SerialName("stopReason")
-    val stopReason: String? = null,
+    public var stopReason: String?,
     /**
-     * The generated message with role and content.
+     * The generated message with role and content
      */
-    val message: SamplingMessage,
+    public var message: SamplingMessage,
 ) {
+    public open fun clone(): CreateMessageResult = CreateMessageResult(model, stopReason, message)
+
     /**
-     * Validate the result: role must be assistant.
+     * Validate the result per SEP-1577: role must be "assistant".
      */
-    fun validate(): Result<Unit> =
-        if (message.role != Role.Assistant) {
-            Result.failure(IllegalArgumentException("CreateMessageResult role must be 'assistant'"))
-        } else {
-            Result.success(Unit)
+    public open fun validate(): Result<Unit, String> {
+        if (this.message.role != Role.Assistant) {
+            return Result.Err<Unit, String>("CreateMessageResult role must be 'assistant'".into())
+        }
+        return Result.Ok<Unit, String>(Unit)
+    }
+
+    public companion object {
+        public val STOP_REASON_END_TURN: String = "endTurn"
+
+        public val STOP_REASON_END_SEQUENCE: String = "stopSequence"
+
+        public val STOP_REASON_END_MAX_TOKEN: String = "maxTokens"
+
+        public val STOP_REASON_TOOL_USE: String = "toolUse"
+    }
+}
+
+public open class GetPromptResult(
+    public var description: String?,
+    public var messages: List<PromptMessage>,
+) {
+    public open fun clone(): GetPromptResult = GetPromptResult(description, messages)
+
+    public companion object
+}
+
+public open class GetTaskInfoMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): GetTaskInfoMethod = GetTaskInfoMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tasks/get".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tasks/get"
+
+        public fun <D> deserialize(deserializer: D): Result<GetTaskInfoMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<GetTaskInfoMethod, Error>(tryResult.errValue()) }
+            return if (s == "tasks/get") {
+                Result.Ok<GetTaskInfoMethod, Error>(GetTaskInfoMethod())
+            } else {
+                Result.Err<GetTaskInfoMethod, Error>(Error.custom("expect const string value \"tasks/get\""))
+            }
         }
 
-    companion object {
-        const val STOP_REASON_END_TURN: String = "endTurn"
-        const val STOP_REASON_END_SEQUENCE: String = "stopSequence"
-        const val STOP_REASON_END_MAX_TOKEN: String = "maxTokens"
-        const val STOP_REASON_TOOL_USE: String = "toolUse"
+        public fun schemaName(): String = "GetTaskInfoMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tasks/get"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-@Serializable
-data class GetPromptResult(
-    @SerialName("description")
-    val descriptionText: String? = null,
-    val messages: List<PromptMessage>,
-)
+public typealias GetTaskInfoRequest = Request<GetTaskInfoMethod, GetTaskInfoParams>
 
-data object GetTaskInfoMethod : ConstString {
-    override val value: String = "tasks/get"
-}
-
-@Serializable
-data class GetTaskInfoRequest(
-    val method: String = GetTaskInfoMethod.value,
-    val params: GetTaskInfoParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: GetTaskInfoParams): GetTaskInfoRequest =
-            GetTaskInfoRequest(params = params)
-    }
-}
-
-@Serializable
-data class GetTaskInfoParams(
+public open class GetTaskInfoParams(
     /**
-     * Protocol-level metadata for this request.
+     * Protocol-level metadata for this request (SEP-1319)
      */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    @SerialName("taskId")
-    val taskId: String,
+    public var meta: Meta?,
+    public var taskId: String,
 ) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
+    public open fun clone(): GetTaskInfoParams = GetTaskInfoParams(meta, taskId)
 
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [GetTaskInfoParams] instead (SEP-1319 compliance).
+ */
+public typealias GetTaskInfoParam = GetTaskInfoParams
+
+public open class ListTasksMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): ListTasksMethod = ListTasksMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tasks/list".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tasks/list"
+
+        public fun <D> deserialize(deserializer: D): Result<ListTasksMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<ListTasksMethod, Error>(tryResult.errValue()) }
+            return if (s == "tasks/list") {
+                Result.Ok<ListTasksMethod, Error>(ListTasksMethod())
+            } else {
+                Result.Err<ListTasksMethod, Error>(Error.custom("expect const string value \"tasks/list\""))
+            }
+        }
+
+        public fun schemaName(): String = "ListTasksMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tasks/list"))
+            return Schema.from(schemaMap)
+        }
     }
 }
 
-@Deprecated("Use GetTaskInfoParams instead")
-typealias GetTaskInfoParam = GetTaskInfoParams
+public typealias ListTasksRequest = RequestOptionalParam<ListTasksMethod, PaginatedRequestParams>
 
-data object ListTasksMethod : ConstString {
-    override val value: String = "tasks/list"
+public open class GetTaskResultMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): GetTaskResultMethod = GetTaskResultMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tasks/result".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tasks/result"
+
+        public fun <D> deserialize(deserializer: D): Result<GetTaskResultMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<GetTaskResultMethod, Error>(tryResult.errValue()) }
+            return if (s == "tasks/result") {
+                Result.Ok<GetTaskResultMethod, Error>(GetTaskResultMethod())
+            } else {
+                Result.Err<GetTaskResultMethod, Error>(Error.custom("expect const string value \"tasks/result\""))
+            }
+        }
+
+        public fun schemaName(): String = "GetTaskResultMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tasks/result"))
+            return Schema.from(schemaMap)
+        }
+    }
 }
 
-@Serializable
-data class ListTasksRequest(
-    val method: String = ListTasksMethod.value,
-    val params: PaginatedRequestParams? = null,
-    @Transient
-    val extensions: Extensions = Extensions.new(),
+public typealias GetTaskResultRequest = Request<GetTaskResultMethod, GetTaskResultParams>
+
+public open class GetTaskResultParams(
+    /**
+     * Protocol-level metadata for this request (SEP-1319)
+     */
+    public var meta: Meta?,
+    public var taskId: String,
+) : RequestParamsMeta {
+    public open fun clone(): GetTaskResultParams = GetTaskResultParams(meta, taskId)
+
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [GetTaskResultParams] instead (SEP-1319 compliance).
+ */
+public typealias GetTaskResultParam = GetTaskResultParams
+
+public open class CancelTaskMethod : ConstString, Serialize, Deserialize, JsonSchema {
+    public open fun clone(): CancelTaskMethod = CancelTaskMethod()
+
+    public open fun <S> serialize(serializer: S): Result<Ok, Error> where S : Serializer = "tasks/cancel".serialize(serializer)
+
+    public companion object {
+        public val VALUE: String = "tasks/cancel"
+
+        public fun <D> deserialize(deserializer: D): Result<CancelTaskMethod, Error> where D : Deserializer {
+            val s: String = when (val tryResult = Deserialize.deserialize(deserializer)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<CancelTaskMethod, Error>(tryResult.errValue()) }
+            return if (s == "tasks/cancel") {
+                Result.Ok<CancelTaskMethod, Error>(CancelTaskMethod())
+            } else {
+                Result.Err<CancelTaskMethod, Error>(Error.custom("expect const string value \"tasks/cancel\""))
+            }
+        }
+
+        public fun schemaName(): String = "CancelTaskMethod"
+
+        public fun jsonSchema(arg0: SchemaGenerator): Schema {
+            val schemaMap = Map.new()
+            schemaMap.insert("type".toString(), json("string"))
+            schemaMap.insert("format".toString(), json("const"))
+            schemaMap.insert("const".toString(), json("tasks/cancel"))
+            return Schema.from(schemaMap)
+        }
+    }
+}
+
+public typealias CancelTaskRequest = Request<CancelTaskMethod, CancelTaskParams>
+
+public open class CancelTaskParams(
+    /**
+     * Protocol-level metadata for this request (SEP-1319)
+     */
+    public var meta: Meta?,
+    public var taskId: String,
+) : RequestParamsMeta {
+    public open fun clone(): CancelTaskParams = CancelTaskParams(meta, taskId)
+
+    public override fun meta(): Meta? = this.meta
+
+    public override fun metaMut(): Meta? = this.meta
+
+    public companion object
+}
+
+/**
+ * Deprecated: Use [CancelTaskParams] instead (SEP-1319 compliance).
+ */
+public typealias CancelTaskParam = CancelTaskParams
+
+public open class GetTaskInfoResult(
+    public var task: Task?,
 ) {
-    companion object {
-        fun new(params: PaginatedRequestParams? = null): ListTasksRequest =
-            ListTasksRequest(params = params)
-    }
+    public open fun clone(): GetTaskInfoResult = GetTaskInfoResult(task)
+
+    public companion object
 }
 
-data object GetTaskResultMethod : ConstString {
-    override val value: String = "tasks/result"
+public open class ListTasksResult(
+    public var tasks: List<Task>,
+    public var nextCursor: String?,
+    public var total: ULong?,
+) {
+    public open fun clone(): ListTasksResult = ListTasksResult(tasks, nextCursor, total)
+
+    public companion object
 }
 
-@Serializable
-data class GetTaskResultRequest(
-    val method: String = GetTaskResultMethod.value,
-    val params: GetTaskResultParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
+public sealed class ClientRequest {
+    public data class PingRequest(public var value: io.github.kotlinmania.rmcp.model.PingRequest) : ClientRequest()
+    public data class InitializeRequest(public var value: io.github.kotlinmania.rmcp.model.InitializeRequest) : ClientRequest()
+    public data class CompleteRequest(public var value: io.github.kotlinmania.rmcp.model.CompleteRequest) : ClientRequest()
+    public data class SetLevelRequest(public var value: io.github.kotlinmania.rmcp.model.SetLevelRequest) : ClientRequest()
+    public data class GetPromptRequest(public var value: io.github.kotlinmania.rmcp.model.GetPromptRequest) : ClientRequest()
+    public data class ListPromptsRequest(public var value: io.github.kotlinmania.rmcp.model.ListPromptsRequest) : ClientRequest()
+    public data class ListResourcesRequest(public var value: io.github.kotlinmania.rmcp.model.ListResourcesRequest) : ClientRequest()
+    public data class ListResourceTemplatesRequest(public var value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesRequest) : ClientRequest()
+    public data class ReadResourceRequest(public var value: io.github.kotlinmania.rmcp.model.ReadResourceRequest) : ClientRequest()
+    public data class SubscribeRequest(public var value: io.github.kotlinmania.rmcp.model.SubscribeRequest) : ClientRequest()
+    public data class UnsubscribeRequest(public var value: io.github.kotlinmania.rmcp.model.UnsubscribeRequest) : ClientRequest()
+    public data class CallToolRequest(public var value: io.github.kotlinmania.rmcp.model.CallToolRequest) : ClientRequest()
+    public data class ListToolsRequest(public var value: io.github.kotlinmania.rmcp.model.ListToolsRequest) : ClientRequest()
+    public data class GetTaskInfoRequest(public var value: io.github.kotlinmania.rmcp.model.GetTaskInfoRequest) : ClientRequest()
+    public data class ListTasksRequest(public var value: io.github.kotlinmania.rmcp.model.ListTasksRequest) : ClientRequest()
+    public data class GetTaskResultRequest(public var value: io.github.kotlinmania.rmcp.model.GetTaskResultRequest) : ClientRequest()
+    public data class CancelTaskRequest(public var value: io.github.kotlinmania.rmcp.model.CancelTaskRequest) : ClientRequest()
+    public data class CustomRequest(public var value: io.github.kotlinmania.rmcp.model.CustomRequest) : ClientRequest()
 
-    companion object {
-        fun new(params: GetTaskResultParams): GetTaskResultRequest =
-            GetTaskResultRequest(params = params)
-    }
-}
-
-@Serializable
-data class GetTaskResultParams(
-    /**
-     * Protocol-level metadata for this request.
-     */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    @SerialName("taskId")
-    val taskId: String,
-) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
-
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
-}
-
-@Deprecated("Use GetTaskResultParams instead")
-typealias GetTaskResultParam = GetTaskResultParams
-
-data object CancelTaskMethod : ConstString {
-    override val value: String = "tasks/cancel"
-}
-
-@Serializable
-data class CancelTaskRequest(
-    val method: String = CancelTaskMethod.value,
-    val params: CancelTaskParams,
-    @Transient
-    override val extensions: Extensions = Extensions.new(),
-) : GetExtensions {
-    override fun extensionsMut(): Extensions = extensions
-
-    companion object {
-        fun new(params: CancelTaskParams): CancelTaskRequest =
-            CancelTaskRequest(params = params)
-    }
-}
-
-@Serializable
-data class CancelTaskParams(
-    /**
-     * Protocol-level metadata for this request.
-     */
-    @SerialName("_meta")
-    var metaValue: Meta? = null,
-    @SerialName("taskId")
-    val taskId: String,
-) : RequestParamsMeta {
-    override fun meta(): Meta? =
-        metaValue
-
-    override fun replaceMeta(meta: Meta?) {
-        this.metaValue = meta
-    }
-}
-
-@Deprecated("Use CancelTaskParams instead")
-typealias CancelTaskParam = CancelTaskParams
-
-@Serializable
-data class GetTaskInfoResult(
-    val task: Task? = null,
-)
-
-@Serializable
-data class ListTasksResult(
-    val tasks: List<Task> = emptyList(),
-    @SerialName("nextCursor")
-    val nextCursor: String? = null,
-    val total: ULong? = null,
-)
-
-@Serializable(with = ClientRequestSerializer::class)
-sealed class ClientRequest {
-    @Serializable data class PingRequest(
-        val value: io.github.kotlinmania.rmcp.model.PingRequest,
-    ) : ClientRequest()
-
-    @Serializable data class InitializeRequest(
-        val value: io.github.kotlinmania.rmcp.model.InitializeRequest,
-    ) : ClientRequest()
-
-    @Serializable data class CompleteRequest(
-        val value: io.github.kotlinmania.rmcp.model.CompleteRequest,
-    ) : ClientRequest()
-
-    @Serializable data class SetLevelRequest(
-        val value: io.github.kotlinmania.rmcp.model.SetLevelRequest,
-    ) : ClientRequest()
-
-    @Serializable data class GetPromptRequest(
-        val value: io.github.kotlinmania.rmcp.model.GetPromptRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ListPromptsRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListPromptsRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ListResourcesRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListResourcesRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ListResourceTemplatesRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ReadResourceRequest(
-        val value: io.github.kotlinmania.rmcp.model.ReadResourceRequest,
-    ) : ClientRequest()
-
-    @Serializable data class SubscribeRequest(
-        val value: io.github.kotlinmania.rmcp.model.SubscribeRequest,
-    ) : ClientRequest()
-
-    @Serializable data class UnsubscribeRequest(
-        val value: io.github.kotlinmania.rmcp.model.UnsubscribeRequest,
-    ) : ClientRequest()
-
-    @Serializable data class CallToolRequest(
-        val value: io.github.kotlinmania.rmcp.model.CallToolRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ListToolsRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListToolsRequest,
-    ) : ClientRequest()
-
-    @Serializable data class GetTaskInfoRequest(
-        val value: io.github.kotlinmania.rmcp.model.GetTaskInfoRequest,
-    ) : ClientRequest()
-
-    @Serializable data class ListTasksRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListTasksRequest,
-    ) : ClientRequest()
-
-    @Serializable data class GetTaskResultRequest(
-        val value: io.github.kotlinmania.rmcp.model.GetTaskResultRequest,
-    ) : ClientRequest()
-
-    @Serializable data class CancelTaskRequest(
-        val value: io.github.kotlinmania.rmcp.model.CancelTaskRequest,
-    ) : ClientRequest()
-
-    @Serializable data class CustomRequest(
-        val value: io.github.kotlinmania.rmcp.model.CustomRequest,
-    ) : ClientRequest()
-
-    fun method(): String =
+    public open fun method(): String =
         when (this) {
-            is PingRequest -> value.method
-            is InitializeRequest -> value.method
-            is CompleteRequest -> value.method
-            is SetLevelRequest -> value.method
-            is GetPromptRequest -> value.method
-            is ListPromptsRequest -> value.method
-            is ListResourcesRequest -> value.method
-            is ListResourceTemplatesRequest -> value.method
-            is ReadResourceRequest -> value.method
-            is SubscribeRequest -> value.method
-            is UnsubscribeRequest -> value.method
-            is CallToolRequest -> value.method
-            is ListToolsRequest -> value.method
-            is GetTaskInfoRequest -> value.method
-            is ListTasksRequest -> value.method
-            is GetTaskResultRequest -> value.method
-            is CancelTaskRequest -> value.method
-            is CustomRequest -> value.method
-        }
-}
-
-object ClientRequestSerializer : KSerializer<ClientRequest> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ClientRequest")
-
-    override fun serialize(encoder: Encoder, value: ClientRequest) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ClientRequest can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ClientRequest.PingRequest -> json.encodeToJsonElement(RequestNoParam.serializer(), value.value)
-                is ClientRequest.InitializeRequest -> json.encodeToJsonElement(InitializeRequest.serializer(), value.value)
-                is ClientRequest.CompleteRequest -> json.encodeToJsonElement(CompleteRequest.serializer(), value.value)
-                is ClientRequest.SetLevelRequest -> json.encodeToJsonElement(SetLevelRequest.serializer(), value.value)
-                is ClientRequest.GetPromptRequest -> json.encodeToJsonElement(GetPromptRequest.serializer(), value.value)
-                is ClientRequest.ListPromptsRequest -> json.encodeToJsonElement(ListPromptsRequest.serializer(), value.value)
-                is ClientRequest.ListResourcesRequest -> json.encodeToJsonElement(ListResourcesRequest.serializer(), value.value)
-                is ClientRequest.ListResourceTemplatesRequest -> json.encodeToJsonElement(ListResourceTemplatesRequest.serializer(), value.value)
-                is ClientRequest.ReadResourceRequest -> json.encodeToJsonElement(ReadResourceRequest.serializer(), value.value)
-                is ClientRequest.SubscribeRequest -> json.encodeToJsonElement(SubscribeRequest.serializer(), value.value)
-                is ClientRequest.UnsubscribeRequest -> json.encodeToJsonElement(UnsubscribeRequest.serializer(), value.value)
-                is ClientRequest.CallToolRequest -> json.encodeToJsonElement(CallToolRequest.serializer(), value.value)
-                is ClientRequest.ListToolsRequest -> json.encodeToJsonElement(ListToolsRequest.serializer(), value.value)
-                is ClientRequest.GetTaskInfoRequest -> json.encodeToJsonElement(GetTaskInfoRequest.serializer(), value.value)
-                is ClientRequest.ListTasksRequest -> json.encodeToJsonElement(ListTasksRequest.serializer(), value.value)
-                is ClientRequest.GetTaskResultRequest -> json.encodeToJsonElement(GetTaskResultRequest.serializer(), value.value)
-                is ClientRequest.CancelTaskRequest -> json.encodeToJsonElement(CancelTaskRequest.serializer(), value.value)
-                is ClientRequest.CustomRequest -> json.encodeToJsonElement(CustomRequest.serializer(), value.value)
+            is ClientRequest.PingRequest -> {
+                val (r) = this as ClientRequest.PingRequest
+                r.method.asStr()
             }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ClientRequest {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ClientRequest can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val method = obj["method"]?.jsonPrimitive?.content.orEmpty()
-        val json = jsonDecoder.json
-
-        return when (method) {
-            "ping" -> ClientRequest.PingRequest(json.decodeFromJsonElement(RequestNoParam.serializer(), element))
-            "initialize" -> ClientRequest.InitializeRequest(json.decodeFromJsonElement(InitializeRequest.serializer(), element))
-            "completion/complete" -> ClientRequest.CompleteRequest(json.decodeFromJsonElement(CompleteRequest.serializer(), element))
-            "logging/setLevel" -> ClientRequest.SetLevelRequest(json.decodeFromJsonElement(SetLevelRequest.serializer(), element))
-            "prompts/get" -> ClientRequest.GetPromptRequest(json.decodeFromJsonElement(GetPromptRequest.serializer(), element))
-            "prompts/list" -> ClientRequest.ListPromptsRequest(json.decodeFromJsonElement(ListPromptsRequest.serializer(), element))
-            "resources/list" -> ClientRequest.ListResourcesRequest(json.decodeFromJsonElement(ListResourcesRequest.serializer(), element))
-            "resources/templates/list" -> ClientRequest.ListResourceTemplatesRequest(json.decodeFromJsonElement(ListResourceTemplatesRequest.serializer(), element))
-            "resources/read" -> ClientRequest.ReadResourceRequest(json.decodeFromJsonElement(ReadResourceRequest.serializer(), element))
-            "resources/subscribe" -> ClientRequest.SubscribeRequest(json.decodeFromJsonElement(SubscribeRequest.serializer(), element))
-            "resources/unsubscribe" -> ClientRequest.UnsubscribeRequest(json.decodeFromJsonElement(UnsubscribeRequest.serializer(), element))
-            "tools/call" -> ClientRequest.CallToolRequest(json.decodeFromJsonElement(CallToolRequest.serializer(), element))
-            "tools/list" -> ClientRequest.ListToolsRequest(json.decodeFromJsonElement(ListToolsRequest.serializer(), element))
-            "tasks/get" -> ClientRequest.GetTaskInfoRequest(json.decodeFromJsonElement(GetTaskInfoRequest.serializer(), element))
-            "tasks/list" -> ClientRequest.ListTasksRequest(json.decodeFromJsonElement(ListTasksRequest.serializer(), element))
-            "tasks/result" -> ClientRequest.GetTaskResultRequest(json.decodeFromJsonElement(GetTaskResultRequest.serializer(), element))
-            "tasks/cancel" -> ClientRequest.CancelTaskRequest(json.decodeFromJsonElement(CancelTaskRequest.serializer(), element))
-            else -> ClientRequest.CustomRequest(json.decodeFromJsonElement(CustomRequest.serializer(), element))
-        }
-    }
-}
-
-@Serializable(with = ClientNotificationSerializer::class)
-sealed class ClientNotification {
-    @Serializable data class CancelledNotification(
-        val value: io.github.kotlinmania.rmcp.model.CancelledNotification,
-    ) : ClientNotification()
-
-    @Serializable data class ProgressNotification(
-        val value: io.github.kotlinmania.rmcp.model.ProgressNotification,
-    ) : ClientNotification()
-
-    @Serializable data class InitializedNotification(
-        val value: io.github.kotlinmania.rmcp.model.InitializedNotification,
-    ) : ClientNotification()
-
-    @Serializable data class RootsListChangedNotification(
-        val value: io.github.kotlinmania.rmcp.model.RootsListChangedNotification,
-    ) : ClientNotification()
-
-    @Serializable data class CustomNotification(
-        val value: io.github.kotlinmania.rmcp.model.CustomNotification,
-    ) : ClientNotification()
-}
-
-object ClientNotificationSerializer : KSerializer<ClientNotification> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ClientNotification")
-
-    override fun serialize(encoder: Encoder, value: ClientNotification) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ClientNotification can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ClientNotification.CancelledNotification -> json.encodeToJsonElement(CancelledNotification.serializer(), value.value)
-                is ClientNotification.ProgressNotification -> json.encodeToJsonElement(ProgressNotification.serializer(), value.value)
-                is ClientNotification.InitializedNotification -> json.encodeToJsonElement(NotificationNoParam.serializer(), value.value)
-                is ClientNotification.RootsListChangedNotification -> json.encodeToJsonElement(NotificationNoParam.serializer(), value.value)
-                is ClientNotification.CustomNotification -> json.encodeToJsonElement(CustomNotification.serializer(), value.value)
+            is ClientRequest.InitializeRequest -> {
+                val (r1) = this as ClientRequest.InitializeRequest
+                r1.method.asStr()
             }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ClientNotification {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ClientNotification can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val method = obj["method"]?.jsonPrimitive?.content.orEmpty()
-        val json = jsonDecoder.json
-
-        return when (method) {
-            "notifications/cancelled" -> ClientNotification.CancelledNotification(json.decodeFromJsonElement(CancelledNotification.serializer(), element))
-            "notifications/progress" -> ClientNotification.ProgressNotification(json.decodeFromJsonElement(ProgressNotification.serializer(), element))
-            "notifications/initialized" -> ClientNotification.InitializedNotification(json.decodeFromJsonElement(NotificationNoParam.serializer(), element))
-            "notifications/roots/list_changed" -> ClientNotification.RootsListChangedNotification(json.decodeFromJsonElement(NotificationNoParam.serializer(), element))
-            else -> ClientNotification.CustomNotification(json.decodeFromJsonElement(CustomNotification.serializer(), element))
-        }
-    }
-}
-
-@Serializable(with = ClientResultSerializer::class)
-sealed class ClientResult {
-    @Serializable data class CreateMessageResult(
-        val value: io.github.kotlinmania.rmcp.model.CreateMessageResult,
-    ) : ClientResult()
-
-    @Serializable data class ListRootsResult(
-        val value: io.github.kotlinmania.rmcp.model.ListRootsResult,
-    ) : ClientResult()
-
-    @Serializable data class CreateElicitationResult(
-        val value: io.github.kotlinmania.rmcp.model.CreateElicitationResult,
-    ) : ClientResult()
-
-    @Serializable data class EmptyResult(
-        val value: io.github.kotlinmania.rmcp.model.EmptyResult,
-    ) : ClientResult()
-
-    @Serializable data class CustomResult(
-        val value: io.github.kotlinmania.rmcp.model.CustomResult,
-    ) : ClientResult()
-
-    companion object {
-        fun empty(unit: Unit): ClientResult =
-            EmptyResult(EmptyObject())
-    }
-}
-
-object ClientResultSerializer : KSerializer<ClientResult> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ClientResult")
-
-    override fun serialize(encoder: Encoder, value: ClientResult) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ClientResult can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ClientResult.CreateMessageResult -> json.encodeToJsonElement(CreateMessageResult.serializer(), value.value)
-                is ClientResult.ListRootsResult -> json.encodeToJsonElement(ListRootsResult.serializer(), value.value)
-                is ClientResult.CreateElicitationResult -> json.encodeToJsonElement(CreateElicitationResult.serializer(), value.value)
-                is ClientResult.EmptyResult -> json.encodeToJsonElement(EmptyResult.serializer(), value.value)
-                is ClientResult.CustomResult -> json.encodeToJsonElement(CustomResult.serializer(), value.value)
+            is ClientRequest.CompleteRequest -> {
+                val (r2) = this as ClientRequest.CompleteRequest
+                r2.method.asStr()
             }
-        jsonEncoder.encodeJsonElement(element)
+            is ClientRequest.SetLevelRequest -> {
+                val (r3) = this as ClientRequest.SetLevelRequest
+                r3.method.asStr()
+            }
+            is ClientRequest.GetPromptRequest -> {
+                val (r4) = this as ClientRequest.GetPromptRequest
+                r4.method.asStr()
+            }
+            is ClientRequest.ListPromptsRequest -> {
+                val (r5) = this as ClientRequest.ListPromptsRequest
+                r5.method.asStr()
+            }
+            is ClientRequest.ListResourcesRequest -> {
+                val (r6) = this as ClientRequest.ListResourcesRequest
+                r6.method.asStr()
+            }
+            is ClientRequest.ListResourceTemplatesRequest -> {
+                val (r7) = this as ClientRequest.ListResourceTemplatesRequest
+                r7.method.asStr()
+            }
+            is ClientRequest.ReadResourceRequest -> {
+                val (r8) = this as ClientRequest.ReadResourceRequest
+                r8.method.asStr()
+            }
+            is ClientRequest.SubscribeRequest -> {
+                val (r9) = this as ClientRequest.SubscribeRequest
+                r9.method.asStr()
+            }
+            is ClientRequest.UnsubscribeRequest -> {
+                val (r10) = this as ClientRequest.UnsubscribeRequest
+                r10.method.asStr()
+            }
+            is ClientRequest.CallToolRequest -> {
+                val (r11) = this as ClientRequest.CallToolRequest
+                r11.method.asStr()
+            }
+            is ClientRequest.ListToolsRequest -> {
+                val (r12) = this as ClientRequest.ListToolsRequest
+                r12.method.asStr()
+            }
+            is ClientRequest.GetTaskInfoRequest -> {
+                val (r13) = this as ClientRequest.GetTaskInfoRequest
+                r13.method.asStr()
+            }
+            is ClientRequest.ListTasksRequest -> {
+                val (r14) = this as ClientRequest.ListTasksRequest
+                r14.method.asStr()
+            }
+            is ClientRequest.GetTaskResultRequest -> {
+                val (r15) = this as ClientRequest.GetTaskResultRequest
+                r15.method.asStr()
+            }
+            is ClientRequest.CancelTaskRequest -> {
+                val (r16) = this as ClientRequest.CancelTaskRequest
+                r16.method.asStr()
+            }
+            is ClientRequest.CustomRequest -> {
+                val (r17) = this as ClientRequest.CustomRequest
+                r17.method
+            }
+        }
+
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.PingRequest): ClientRequest = ClientRequest.PingRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.InitializeRequest): ClientRequest = ClientRequest.InitializeRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CompleteRequest): ClientRequest = ClientRequest.CompleteRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.SetLevelRequest): ClientRequest = ClientRequest.SetLevelRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.GetPromptRequest): ClientRequest = ClientRequest.GetPromptRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListPromptsRequest): ClientRequest = ClientRequest.ListPromptsRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListResourcesRequest): ClientRequest = ClientRequest.ListResourcesRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesRequest): ClientRequest = ClientRequest.ListResourceTemplatesRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ReadResourceRequest): ClientRequest = ClientRequest.ReadResourceRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.SubscribeRequest): ClientRequest = ClientRequest.SubscribeRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.UnsubscribeRequest): ClientRequest = ClientRequest.UnsubscribeRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CallToolRequest): ClientRequest = ClientRequest.CallToolRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListToolsRequest): ClientRequest = ClientRequest.ListToolsRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.GetTaskInfoRequest): ClientRequest = ClientRequest.GetTaskInfoRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListTasksRequest): ClientRequest = ClientRequest.ListTasksRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.GetTaskResultRequest): ClientRequest = ClientRequest.GetTaskResultRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CancelTaskRequest): ClientRequest = ClientRequest.CancelTaskRequest(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomRequest): ClientRequest = ClientRequest.CustomRequest(value)
     }
+}
 
-    override fun deserialize(decoder: Decoder): ClientResult {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ClientResult can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val json = jsonDecoder.json
+public sealed class ClientNotification {
+    public data class CancelledNotification(public var value: io.github.kotlinmania.rmcp.model.CancelledNotification) : ClientNotification()
+    public data class ProgressNotification(public var value: io.github.kotlinmania.rmcp.model.ProgressNotification) : ClientNotification()
+    public data class InitializedNotification(public var value: io.github.kotlinmania.rmcp.model.InitializedNotification) : ClientNotification()
+    public data class RootsListChangedNotification(public var value: io.github.kotlinmania.rmcp.model.RootsListChangedNotification) : ClientNotification()
+    public data class CustomNotification(public var value: io.github.kotlinmania.rmcp.model.CustomNotification) : ClientNotification()
 
-        return if (obj.containsKey("role") && obj.containsKey("content")) {
-            ClientResult.CreateMessageResult(json.decodeFromJsonElement(CreateMessageResult.serializer(), element))
-        } else if (obj.containsKey("roots")) {
-            ClientResult.ListRootsResult(json.decodeFromJsonElement(ListRootsResult.serializer(), element))
-        } else if (obj.containsKey("action")) {
-            ClientResult.CreateElicitationResult(json.decodeFromJsonElement(CreateElicitationResult.serializer(), element))
-        } else if (obj.isEmpty()) {
-            ClientResult.EmptyResult(EmptyResult())
+    public open fun tryInto(): Result<io.github.kotlinmania.rmcp.model.CancelledNotification, ClientNotification> =
+        if (this is ClientNotification.CancelledNotification) {
+            val (t) = this
+            Result.Ok<io.github.kotlinmania.rmcp.model.CancelledNotification, ClientNotification>(t)
         } else {
-            ClientResult.CustomResult(json.decodeFromJsonElement(CustomResult.serializer(), element))
+            Result.Err<io.github.kotlinmania.rmcp.model.CancelledNotification, ClientNotification>(this)
         }
+
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.CancelledNotification): ClientNotification = ClientNotification.CancelledNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ProgressNotification): ClientNotification = ClientNotification.ProgressNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.InitializedNotification): ClientNotification = ClientNotification.InitializedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.RootsListChangedNotification): ClientNotification = ClientNotification.RootsListChangedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomNotification): ClientNotification = ClientNotification.CustomNotification(value)
     }
 }
 
-typealias ClientJsonRpcMessage = JsonRpcMessage<ClientRequest, ClientResult, ClientNotification>
+public sealed class ClientResult {
+    public data class CreateMessageResult(public var value: io.github.kotlinmania.rmcp.model.CreateMessageResult) : ClientResult()
+    public data class ListRootsResult(public var value: io.github.kotlinmania.rmcp.model.ListRootsResult) : ClientResult()
+    public data class CreateElicitationResult(public var value: io.github.kotlinmania.rmcp.model.CreateElicitationResult) : ClientResult()
+    public data class EmptyResult(public var value: io.github.kotlinmania.rmcp.model.EmptyResult) : ClientResult()
+    public data class CustomResult(public var value: io.github.kotlinmania.rmcp.model.CustomResult) : ClientResult()
 
-@Serializable(with = ServerRequestSerializer::class)
-sealed class ServerRequest {
-    @Serializable data class PingRequest(
-        val value: io.github.kotlinmania.rmcp.model.PingRequest,
-    ) : ServerRequest()
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.CreateMessageResult): ClientResult = ClientResult.CreateMessageResult(value)
 
-    @Serializable data class CreateMessageRequest(
-        val value: io.github.kotlinmania.rmcp.model.CreateMessageRequest,
-    ) : ServerRequest()
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListRootsResult): ClientResult = ClientResult.ListRootsResult(value)
 
-    @Serializable data class ListRootsRequest(
-        val value: io.github.kotlinmania.rmcp.model.ListRootsRequest,
-    ) : ServerRequest()
+        public fun from(value: io.github.kotlinmania.rmcp.model.CreateElicitationResult): ClientResult = ClientResult.CreateElicitationResult(value)
 
-    @Serializable data class CreateElicitationRequest(
-        val value: io.github.kotlinmania.rmcp.model.CreateElicitationRequest,
-    ) : ServerRequest()
+        public fun from(value: io.github.kotlinmania.rmcp.model.EmptyResult): ClientResult = ClientResult.EmptyResult(value)
 
-    @Serializable data class CustomRequest(
-        val value: io.github.kotlinmania.rmcp.model.CustomRequest,
-    ) : ServerRequest()
-}
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomResult): ClientResult = ClientResult.CustomResult(value)
 
-object ServerRequestSerializer : KSerializer<ServerRequest> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ServerRequest")
-
-    override fun serialize(encoder: Encoder, value: ServerRequest) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ServerRequest can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ServerRequest.PingRequest -> json.encodeToJsonElement(RequestNoParam.serializer(), value.value)
-                is ServerRequest.CreateMessageRequest -> json.encodeToJsonElement(CreateMessageRequest.serializer(), value.value)
-                is ServerRequest.ListRootsRequest -> json.encodeToJsonElement(ListRootsRequest.serializer(), value.value)
-                is ServerRequest.CreateElicitationRequest -> json.encodeToJsonElement(CreateElicitationRequest.serializer(), value.value)
-                is ServerRequest.CustomRequest -> json.encodeToJsonElement(CustomRequest.serializer(), value.value)
-            }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ServerRequest {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ServerRequest can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val method = obj["method"]?.jsonPrimitive?.content.orEmpty()
-        val json = jsonDecoder.json
-
-        return when (method) {
-            "ping" -> ServerRequest.PingRequest(json.decodeFromJsonElement(RequestNoParam.serializer(), element))
-            "sampling/createMessage" -> ServerRequest.CreateMessageRequest(json.decodeFromJsonElement(CreateMessageRequest.serializer(), element))
-            "roots/list" -> ServerRequest.ListRootsRequest(json.decodeFromJsonElement(ListRootsRequest.serializer(), element))
-            "elicitation/create" -> ServerRequest.CreateElicitationRequest(json.decodeFromJsonElement(CreateElicitationRequest.serializer(), element))
-            else -> ServerRequest.CustomRequest(json.decodeFromJsonElement(CustomRequest.serializer(), element))
-        }
+        public fun empty(arg0: Unit): ClientResult = ClientResult.EmptyResult(EmptyResult())
     }
 }
 
-@Serializable(with = ServerNotificationSerializer::class)
-sealed class ServerNotification {
-    @Serializable data class CancelledNotification(
-        val value: io.github.kotlinmania.rmcp.model.CancelledNotification,
-    ) : ServerNotification()
+public typealias ClientJsonRpcMessage = JsonRpcMessage<ClientRequest, ClientResult, ClientNotification>
 
-    @Serializable data class ProgressNotification(
-        val value: io.github.kotlinmania.rmcp.model.ProgressNotification,
-    ) : ServerNotification()
+public sealed class ServerRequest {
+    public data class PingRequest(public var value: io.github.kotlinmania.rmcp.model.PingRequest) : ServerRequest()
+    public data class CreateMessageRequest(public var value: io.github.kotlinmania.rmcp.model.CreateMessageRequest) : ServerRequest()
+    public data class ListRootsRequest(public var value: io.github.kotlinmania.rmcp.model.ListRootsRequest) : ServerRequest()
+    public data class CreateElicitationRequest(public var value: io.github.kotlinmania.rmcp.model.CreateElicitationRequest) : ServerRequest()
+    public data class CustomRequest(public var value: io.github.kotlinmania.rmcp.model.CustomRequest) : ServerRequest()
 
-    @Serializable data class LoggingMessageNotification(
-        val value: io.github.kotlinmania.rmcp.model.LoggingMessageNotification,
-    ) : ServerNotification()
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.PingRequest): ServerRequest = ServerRequest.PingRequest(value)
 
-    @Serializable data class ResourceUpdatedNotification(
-        val value: io.github.kotlinmania.rmcp.model.ResourceUpdatedNotification,
-    ) : ServerNotification()
+        public fun from(value: io.github.kotlinmania.rmcp.model.CreateMessageRequest): ServerRequest = ServerRequest.CreateMessageRequest(value)
 
-    @Serializable data class ResourceListChangedNotification(
-        val value: io.github.kotlinmania.rmcp.model.ResourceListChangedNotification,
-    ) : ServerNotification()
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListRootsRequest): ServerRequest = ServerRequest.ListRootsRequest(value)
 
-    @Serializable data class ToolListChangedNotification(
-        val value: io.github.kotlinmania.rmcp.model.ToolListChangedNotification,
-    ) : ServerNotification()
+        public fun from(value: io.github.kotlinmania.rmcp.model.CreateElicitationRequest): ServerRequest = ServerRequest.CreateElicitationRequest(value)
 
-    @Serializable data class PromptListChangedNotification(
-        val value: io.github.kotlinmania.rmcp.model.PromptListChangedNotification,
-    ) : ServerNotification()
-
-    @Serializable data class ElicitationCompletionNotification(
-        val value: io.github.kotlinmania.rmcp.model.ElicitationCompletionNotification,
-    ) : ServerNotification()
-
-    @Serializable data class CustomNotification(
-        val value: io.github.kotlinmania.rmcp.model.CustomNotification,
-    ) : ServerNotification()
-}
-
-object ServerNotificationSerializer : KSerializer<ServerNotification> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ServerNotification")
-
-    override fun serialize(encoder: Encoder, value: ServerNotification) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ServerNotification can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ServerNotification.CancelledNotification -> json.encodeToJsonElement(CancelledNotification.serializer(), value.value)
-                is ServerNotification.ProgressNotification -> json.encodeToJsonElement(ProgressNotification.serializer(), value.value)
-                is ServerNotification.LoggingMessageNotification -> json.encodeToJsonElement(LoggingMessageNotification.serializer(), value.value)
-                is ServerNotification.ResourceUpdatedNotification -> json.encodeToJsonElement(ResourceUpdatedNotification.serializer(), value.value)
-                is ServerNotification.ResourceListChangedNotification -> json.encodeToJsonElement(NotificationNoParam.serializer(), value.value)
-                is ServerNotification.ToolListChangedNotification -> json.encodeToJsonElement(NotificationNoParam.serializer(), value.value)
-                is ServerNotification.PromptListChangedNotification -> json.encodeToJsonElement(NotificationNoParam.serializer(), value.value)
-                is ServerNotification.ElicitationCompletionNotification -> json.encodeToJsonElement(ElicitationCompletionNotification.serializer(), value.value)
-                is ServerNotification.CustomNotification -> json.encodeToJsonElement(CustomNotification.serializer(), value.value)
-            }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ServerNotification {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ServerNotification can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val method = obj["method"]?.jsonPrimitive?.content.orEmpty()
-        val json = jsonDecoder.json
-
-        return when (method) {
-            "notifications/cancelled" -> ServerNotification.CancelledNotification(json.decodeFromJsonElement(CancelledNotification.serializer(), element))
-            "notifications/progress" -> ServerNotification.ProgressNotification(json.decodeFromJsonElement(ProgressNotification.serializer(), element))
-            "notifications/message" -> ServerNotification.LoggingMessageNotification(json.decodeFromJsonElement(LoggingMessageNotification.serializer(), element))
-            "notifications/resources/updated" -> ServerNotification.ResourceUpdatedNotification(json.decodeFromJsonElement(ResourceUpdatedNotification.serializer(), element))
-            "notifications/resources/list_changed" -> ServerNotification.ResourceListChangedNotification(json.decodeFromJsonElement(NotificationNoParam.serializer(), element))
-            "notifications/tools/list_changed" -> ServerNotification.ToolListChangedNotification(json.decodeFromJsonElement(NotificationNoParam.serializer(), element))
-            "notifications/prompts/list_changed" -> ServerNotification.PromptListChangedNotification(json.decodeFromJsonElement(NotificationNoParam.serializer(), element))
-            "notifications/elicitation/complete" -> ServerNotification.ElicitationCompletionNotification(json.decodeFromJsonElement(ElicitationCompletionNotification.serializer(), element))
-            else -> ServerNotification.CustomNotification(json.decodeFromJsonElement(CustomNotification.serializer(), element))
-        }
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomRequest): ServerRequest = ServerRequest.CustomRequest(value)
     }
 }
 
-@Serializable(with = ServerResultSerializer::class)
-sealed class ServerResult {
-    @Serializable data class InitializeResult(
-        val value: io.github.kotlinmania.rmcp.model.InitializeResult,
-    ) : ServerResult()
+public sealed class ServerNotification {
+    public data class CancelledNotification(public var value: io.github.kotlinmania.rmcp.model.CancelledNotification) : ServerNotification()
+    public data class ProgressNotification(public var value: io.github.kotlinmania.rmcp.model.ProgressNotification) : ServerNotification()
+    public data class LoggingMessageNotification(public var value: io.github.kotlinmania.rmcp.model.LoggingMessageNotification) : ServerNotification()
+    public data class ResourceUpdatedNotification(public var value: io.github.kotlinmania.rmcp.model.ResourceUpdatedNotification) : ServerNotification()
+    public data class ResourceListChangedNotification(public var value: io.github.kotlinmania.rmcp.model.ResourceListChangedNotification) : ServerNotification()
+    public data class ToolListChangedNotification(public var value: io.github.kotlinmania.rmcp.model.ToolListChangedNotification) : ServerNotification()
+    public data class PromptListChangedNotification(public var value: io.github.kotlinmania.rmcp.model.PromptListChangedNotification) : ServerNotification()
+    public data class ElicitationCompletionNotification(public var value: io.github.kotlinmania.rmcp.model.ElicitationCompletionNotification) : ServerNotification()
+    public data class CustomNotification(public var value: io.github.kotlinmania.rmcp.model.CustomNotification) : ServerNotification()
 
-    @Serializable data class CompleteResult(
-        val value: io.github.kotlinmania.rmcp.model.CompleteResult,
-    ) : ServerResult()
-
-    @Serializable data class GetPromptResult(
-        val value: io.github.kotlinmania.rmcp.model.GetPromptResult,
-    ) : ServerResult()
-
-    @Serializable data class ListPromptsResult(
-        val value: io.github.kotlinmania.rmcp.model.ListPromptsResult,
-    ) : ServerResult()
-
-    @Serializable data class ListResourcesResult(
-        val value: io.github.kotlinmania.rmcp.model.ListResourcesResult,
-    ) : ServerResult()
-
-    @Serializable data class ListResourceTemplatesResult(
-        val value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesResult,
-    ) : ServerResult()
-
-    @Serializable data class ReadResourceResult(
-        val value: io.github.kotlinmania.rmcp.model.ReadResourceResult,
-    ) : ServerResult()
-
-    @Serializable data class CallToolResult(
-        val value: io.github.kotlinmania.rmcp.model.CallToolResult,
-    ) : ServerResult()
-
-    @Serializable data class ListToolsResult(
-        val value: io.github.kotlinmania.rmcp.model.ListToolsResult,
-    ) : ServerResult()
-
-    @Serializable data class CreateElicitationResult(
-        val value: io.github.kotlinmania.rmcp.model.CreateElicitationResult,
-    ) : ServerResult()
-
-    @Serializable data class EmptyResult(
-        val value: io.github.kotlinmania.rmcp.model.EmptyResult,
-    ) : ServerResult()
-
-    @Serializable data class CreateTaskResult(
-        val value: io.github.kotlinmania.rmcp.model.CreateTaskResult,
-    ) : ServerResult()
-
-    @Serializable data class ListTasksResult(
-        val value: io.github.kotlinmania.rmcp.model.ListTasksResult,
-    ) : ServerResult()
-
-    @Serializable data class GetTaskInfoResult(
-        val value: io.github.kotlinmania.rmcp.model.GetTaskInfoResult,
-    ) : ServerResult()
-
-    @Serializable data class TaskResult(
-        val value: io.github.kotlinmania.rmcp.model.TaskResult,
-    ) : ServerResult()
-
-    @Serializable data class CustomResult(
-        val value: io.github.kotlinmania.rmcp.model.CustomResult,
-    ) : ServerResult()
-
-    companion object {
-        fun empty(unit: Unit): ServerResult =
-            EmptyResult(EmptyObject())
-    }
-}
-
-object ServerResultSerializer : KSerializer<ServerResult> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ServerResult")
-
-    override fun serialize(encoder: Encoder, value: ServerResult) {
-        val jsonEncoder =
-            encoder as? JsonEncoder
-                ?: throw SerializationException("ServerResult can only be serialized as JSON")
-        val json = jsonEncoder.json
-        val element =
-            when (value) {
-                is ServerResult.InitializeResult -> json.encodeToJsonElement(InitializeResult.serializer(), value.value)
-                is ServerResult.CompleteResult -> json.encodeToJsonElement(CompleteResult.serializer(), value.value)
-                is ServerResult.GetPromptResult -> json.encodeToJsonElement(GetPromptResult.serializer(), value.value)
-                is ServerResult.ListPromptsResult -> json.encodeToJsonElement(ListPromptsResult.serializer(), value.value)
-                is ServerResult.ListResourcesResult -> json.encodeToJsonElement(ListResourcesResult.serializer(), value.value)
-                is ServerResult.ListResourceTemplatesResult -> json.encodeToJsonElement(ListResourceTemplatesResult.serializer(), value.value)
-                is ServerResult.ReadResourceResult -> json.encodeToJsonElement(ReadResourceResult.serializer(), value.value)
-                is ServerResult.CallToolResult -> json.encodeToJsonElement(CallToolResult.serializer(), value.value)
-                is ServerResult.ListToolsResult -> json.encodeToJsonElement(ListToolsResult.serializer(), value.value)
-                is ServerResult.CreateElicitationResult -> json.encodeToJsonElement(CreateElicitationResult.serializer(), value.value)
-                is ServerResult.EmptyResult -> json.encodeToJsonElement(EmptyResult.serializer(), value.value)
-                is ServerResult.CreateTaskResult -> json.encodeToJsonElement(CreateTaskResult.serializer(), value.value)
-                is ServerResult.ListTasksResult -> json.encodeToJsonElement(ListTasksResult.serializer(), value.value)
-                is ServerResult.GetTaskInfoResult -> json.encodeToJsonElement(GetTaskInfoResult.serializer(), value.value)
-                is ServerResult.TaskResult -> json.encodeToJsonElement(TaskResult.serializer(), value.value)
-                is ServerResult.CustomResult -> json.encodeToJsonElement(CustomResult.serializer(), value.value)
-            }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ServerResult {
-        val jsonDecoder =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("ServerResult can only be decoded from JSON")
-        val element = jsonDecoder.decodeJsonElement()
-        val obj = element.jsonObject
-        val json = jsonDecoder.json
-
-        return if (obj.containsKey("protocolVersion") && obj.containsKey("serverInfo")) {
-            ServerResult.InitializeResult(json.decodeFromJsonElement(InitializeResult.serializer(), element))
-        } else if (obj.containsKey("completion")) {
-            ServerResult.CompleteResult(json.decodeFromJsonElement(CompleteResult.serializer(), element))
-        } else if (obj.containsKey("messages")) {
-            ServerResult.GetPromptResult(json.decodeFromJsonElement(GetPromptResult.serializer(), element))
-        } else if (obj.containsKey("prompts")) {
-            ServerResult.ListPromptsResult(json.decodeFromJsonElement(ListPromptsResult.serializer(), element))
-        } else if (obj.containsKey("resourceTemplates")) {
-            ServerResult.ListResourceTemplatesResult(json.decodeFromJsonElement(ListResourceTemplatesResult.serializer(), element))
-        } else if (obj.containsKey("resources")) {
-            ServerResult.ListResourcesResult(json.decodeFromJsonElement(ListResourcesResult.serializer(), element))
-        } else if (obj.containsKey("contents")) {
-            ServerResult.ReadResourceResult(json.decodeFromJsonElement(ReadResourceResult.serializer(), element))
-        } else if (obj.containsKey("content") && obj.containsKey("isError")) {
-            ServerResult.CallToolResult(json.decodeFromJsonElement(CallToolResult.serializer(), element))
-        } else if (obj.containsKey("tools")) {
-            ServerResult.ListToolsResult(json.decodeFromJsonElement(ListToolsResult.serializer(), element))
-        } else if (obj.containsKey("action")) {
-            ServerResult.CreateElicitationResult(json.decodeFromJsonElement(CreateElicitationResult.serializer(), element))
-        } else if (obj.containsKey("task")) {
-            ServerResult.GetTaskInfoResult(json.decodeFromJsonElement(GetTaskInfoResult.serializer(), element))
-        } else if (obj.containsKey("tasks")) {
-            ServerResult.ListTasksResult(json.decodeFromJsonElement(ListTasksResult.serializer(), element))
-        } else if (obj.containsKey("taskId")) {
-            ServerResult.CreateTaskResult(json.decodeFromJsonElement(CreateTaskResult.serializer(), element))
-        } else if (obj.isEmpty()) {
-            ServerResult.EmptyResult(EmptyResult())
+    public open fun tryInto(): Result<io.github.kotlinmania.rmcp.model.CancelledNotification, ServerNotification> =
+        if (this is ServerNotification.CancelledNotification) {
+            val (t) = this
+            Result.Ok<io.github.kotlinmania.rmcp.model.CancelledNotification, ServerNotification>(t)
         } else {
-            ServerResult.CustomResult(json.decodeFromJsonElement(CustomResult.serializer(), element))
+            Result.Err<io.github.kotlinmania.rmcp.model.CancelledNotification, ServerNotification>(this)
         }
+
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.CancelledNotification): ServerNotification = ServerNotification.CancelledNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ProgressNotification): ServerNotification = ServerNotification.ProgressNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.LoggingMessageNotification): ServerNotification = ServerNotification.LoggingMessageNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ResourceUpdatedNotification): ServerNotification = ServerNotification.ResourceUpdatedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ResourceListChangedNotification): ServerNotification = ServerNotification.ResourceListChangedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ToolListChangedNotification): ServerNotification = ServerNotification.ToolListChangedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.PromptListChangedNotification): ServerNotification = ServerNotification.PromptListChangedNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ElicitationCompletionNotification): ServerNotification = ServerNotification.ElicitationCompletionNotification(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomNotification): ServerNotification = ServerNotification.CustomNotification(value)
     }
 }
 
-typealias ServerJsonRpcMessage = JsonRpcMessage<ServerRequest, ServerResult, ServerNotification>
+public sealed class ServerResult {
+    public data class InitializeResult(public var value: io.github.kotlinmania.rmcp.model.InitializeResult) : ServerResult()
+    public data class CompleteResult(public var value: io.github.kotlinmania.rmcp.model.CompleteResult) : ServerResult()
+    public data class GetPromptResult(public var value: io.github.kotlinmania.rmcp.model.GetPromptResult) : ServerResult()
+    public data class ListPromptsResult(public var value: io.github.kotlinmania.rmcp.model.ListPromptsResult) : ServerResult()
+    public data class ListResourcesResult(public var value: io.github.kotlinmania.rmcp.model.ListResourcesResult) : ServerResult()
+    public data class ListResourceTemplatesResult(public var value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesResult) : ServerResult()
+    public data class ReadResourceResult(public var value: io.github.kotlinmania.rmcp.model.ReadResourceResult) : ServerResult()
+    public data class CallToolResult(public var value: io.github.kotlinmania.rmcp.model.CallToolResult) : ServerResult()
+    public data class ListToolsResult(public var value: io.github.kotlinmania.rmcp.model.ListToolsResult) : ServerResult()
+    public data class CreateElicitationResult(public var value: io.github.kotlinmania.rmcp.model.CreateElicitationResult) : ServerResult()
+    public data class EmptyResult(public var value: io.github.kotlinmania.rmcp.model.EmptyResult) : ServerResult()
+    public data class CreateTaskResult(public var value: io.github.kotlinmania.rmcp.model.task.CreateTaskResult) : ServerResult()
+    public data class ListTasksResult(public var value: io.github.kotlinmania.rmcp.model.ListTasksResult) : ServerResult()
+    public data class GetTaskInfoResult(public var value: io.github.kotlinmania.rmcp.model.GetTaskInfoResult) : ServerResult()
+    public data class TaskResult(public var value: io.github.kotlinmania.rmcp.model.task.TaskResult) : ServerResult()
+    public data class CustomResult(public var value: io.github.kotlinmania.rmcp.model.CustomResult) : ServerResult()
 
-fun ServerNotification.tryIntoCancelledNotification(): Result<CancelledNotification> =
-    when (this) {
-        is ServerNotification.CancelledNotification -> Result.success(value)
-        else -> Result.failure(IllegalArgumentException("not a cancelled notification"))
+    public companion object {
+        public fun from(value: io.github.kotlinmania.rmcp.model.InitializeResult): ServerResult = ServerResult.InitializeResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CompleteResult): ServerResult = ServerResult.CompleteResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.GetPromptResult): ServerResult = ServerResult.GetPromptResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListPromptsResult): ServerResult = ServerResult.ListPromptsResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListResourcesResult): ServerResult = ServerResult.ListResourcesResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListResourceTemplatesResult): ServerResult = ServerResult.ListResourceTemplatesResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ReadResourceResult): ServerResult = ServerResult.ReadResourceResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CallToolResult): ServerResult = ServerResult.CallToolResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListToolsResult): ServerResult = ServerResult.ListToolsResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CreateElicitationResult): ServerResult = ServerResult.CreateElicitationResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.EmptyResult): ServerResult = ServerResult.EmptyResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.task.CreateTaskResult): ServerResult = ServerResult.CreateTaskResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.ListTasksResult): ServerResult = ServerResult.ListTasksResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.GetTaskInfoResult): ServerResult = ServerResult.GetTaskInfoResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.task.TaskResult): ServerResult = ServerResult.TaskResult(value)
+
+        public fun from(value: io.github.kotlinmania.rmcp.model.CustomResult): ServerResult = ServerResult.CustomResult(value)
+
+        public fun empty(arg0: Unit): ServerResult = ServerResult.EmptyResult(EmptyResult())
+    }
+}
+
+public typealias ServerJsonRpcMessage = JsonRpcMessage<ServerRequest, ServerResult, ServerNotification>
+
+public const val CFG_FEATURE_MACROS: Boolean = true
+
+private const val OBJECT_TEMPLATE: String = "model.obj(serdeJson.json { { \$(\$tt) * } })"
+
+private const val CONST_STRING_TEMPLATE: String = "public class \$name; class ConstString forLoop \$name { const Value: str = \$value; } class serde.Serialize forLoop \$name { fun serialize<S>(this, serializer: S) -> Result<S.Ok, S.Error> where S: serde.Serializer, { \$value.serialize(serializer) } } class<> serde.Deserialize<> forLoop \$name { fun deserialize<D>(deserializer: D) -> Result<\$name, D.Error> where D: serde.Deserializer<>, { val s: String = serde.Deserialize.deserialize(deserializer) ?; ifBranch s == \$value { Ok(\$name) } elseBranch { Err(serde.de.Error.custom(format(concat(\"expect const string value \\\"\", \$value, \"\\\"\")))) } } } class schemars.JsonSchema forLoop \$name { fun schemaName() -> Cow<str> { Cow.Borrowed(stringify(\$name)) } fun jsonSchema(unused: schemars.SchemaGenerator) -> schemars.Schema { import serdeJson.{ Map, json }; val var schemaMap = Map.new(); schemaMap.insert(\"type\".toString(), json(\"string\")); schemaMap.insert(\"format\".toString(), json(\"const\")); schemaMap.insert(\"const\".toString(), json(\$value)); schemars.Schema.from(schemaMap) } }"
+
+/**
+ * Use this macro just like [serdeJson.json]
+ */
+
+public fun objMacro(tt: String = ""): String =
+    if (CFG_FEATURE_MACROS) {
+        OBJECT_TEMPLATE.replace("\$tt", tt)
+    } else {
+        ""
     }
 
-fun ClientNotification.tryIntoCancelledNotification(): Result<CancelledNotification> =
-    when (this) {
-        is ClientNotification.CancelledNotification -> Result.success(value)
-        else -> Result.failure(IllegalArgumentException("not a cancelled notification"))
-    }
-
-@PublishedApi
-internal val modelJson =
-    Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-    }
+public fun constString(name: String = "", value: String = ""): String =
+    arrayOf("\$name" to name, "\$value" to value).fold(CONST_STRING_TEMPLATE) { acc0, (k0, v0) -> acc0.replace(k0, v0) }
